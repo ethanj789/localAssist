@@ -129,7 +129,7 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
         # Generate the title up front for a new chat so it can stream to the UI
         # before the main answer, instead of landing only on the final refresh.
         title = db.get_conversation_title(conversation_id)
-        if title == "New Chat" or not title:
+        if (title == "New Chat" or not title) and clean_message:
             new_title = await generate_and_save_title(conversation_id, clean_message)
             if new_title:
                 yield _sse("title", json.dumps({"conversation_id": conversation_id, "title": new_title}))
