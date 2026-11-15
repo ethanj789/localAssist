@@ -32,6 +32,9 @@ export function scrollToBottom(container, force = false) {
     const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= threshold;
 
     if (force || isAtBottom) {
+        // A forced scroll re-engages the stick-to-bottom follower so streaming
+        // keeps pinning after a new turn, even if the user had scrolled up.
+        if (force) container.dispatchEvent(new CustomEvent('stick-to-bottom'));
         requestAnimationFrame(() => {
             container.scrollTop = container.scrollHeight;
         });

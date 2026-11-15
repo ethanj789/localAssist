@@ -77,11 +77,42 @@ function initAutoScroll() {
     const msgs = document.getElementById('messages');
     if (!msgs) return;
 
-    const observer = new MutationObserver(() => {
-        scrollToBottom(msgs);
-    });
+    // Scroll writes for a frame are coalesced into one rAF so the per-token
+    // innerHTML rebuild can't park the view just short of the true bottom.
+    const threshold = 30;
+    let stick = true;
+    let frame = 0;
+    // Set around our own pin writes so the resulting scroll event doesn't get
+    // mistaken for a user scroll and release the stick.
+    let programmatic = false;
 
+    const atBottom = () =>
+        msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight <= threshold;
+
+    const pin = () => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            if (!stick) return;
+            const target = msgs.scrollHeight - msgs.clientHeight;
+            if (msgs.scrollTop === target) return; // already there; no scroll event would fire
+            programmatic = true;
+            msgs.scrollTop = target;
+        });
+    };
+
+    msgs.addEventListener('scroll', () => {
+        if (programmatic) { programmatic = false; return; }
+        stick = atBottom();
+    }, { passive: true });
+
+    const observer = new MutationObserver(pin);
     observer.observe(msgs, { childList: true, subtree: true, characterData: true });
+
+    // Forced scrolls (new turn, conversation load) re-engage the stick, so a
+    // user who had scrolled up during the previous turn gets pinned again when
+    // they send a new message.
+    msgs.addEventListener('stick-to-bottom', () => { stick = true; pin(); });
 }
 
 function startStatusPolling() {
