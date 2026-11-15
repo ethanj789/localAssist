@@ -380,13 +380,11 @@ async def _ollama_stream_chat_completion(request_kwargs: dict, config_dict: dict
         chunk.choices[0].delta.thinking — partial thinking text (or None)
         chunk.choices[0].finish_reason  — None until the final chunk ("stop")
 
-    Tool calls are NOT streamed — if the model returns tool_calls they will
-    only be present on the final assembled chunk (finish_reason="tool_calls").
-    Callers should buffer content until finish_reason is set, then use the
-    assembled full response via _ollama_chat_completion if tool calls are needed.
-
-    This generator is wired up and ready; the agent can switch to it once the
-    UI-side streaming renderer is in place.
+    Tool calls may arrive on any chunk (gemma attaches them to the done chunk;
+    granite emits them on an earlier chunk and terminates separately). They are
+    accumulated into the final assembled chunk regardless, and surface there as
+    finish_reason="tool_calls". Callers should buffer until finish_reason is set,
+    then read assembled.tool_calls_raw.
     """
     payload = _build_ollama_payload(request_kwargs, config_dict, stream=True)
     log.debug("ollama stream request | %s", _summarize_payload(payload))
@@ -432,15 +430,15 @@ async def _ollama_stream_chat_completion(request_kwargs: dict, config_dict: dict
                 if delta_thinking:
                     full_thinking.append(delta_thinking)
 
+                # Harvest tool calls from ANY chunk that carries them
+                tcs = msg.get("tool_calls", [])
+                if tcs:
+                    tool_calls_raw = tcs
+
                 finish_reason = None
                 verbose_stats: dict | None = None
                 if done:
-                    tcs = msg.get("tool_calls", [])
-                    if tcs:
-                        tool_calls_raw = tcs
-                        finish_reason = "tool_calls"
-                    else:
-                        finish_reason = "stop"
+                    finish_reason = "tool_calls" if tool_calls_raw else "stop"
 
                     # Collect Ollama verbose stats from the final done=true chunk.
                     # These mirror what `ollama run --verbose` prints to the CLI.

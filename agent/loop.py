@@ -202,14 +202,11 @@ async def _run_tool_loop(
                             [tc.function.name for tc in assembled_tool_calls],
                         )
 
-                    # Fallback: gemma4 and some other models correctly return
-                    # tool_calls in non-streaming mode but emit empty content with
-                    # no tool_calls when streamed. If we got nothing useful from
-                    # the stream, retry with a non-streaming call to recover.
-                    if not assembled_tool_calls and not assembled_content and assembled_thinking:
+                    # Fallback: if the stream yielded nothing useful, retry
+                    if not assembled_tool_calls and not assembled_content:
                         log.warning(
-                            "ollama stream returned thinking-only with no content/tools — "
-                            "falling back to non-streaming call to recover tool_calls"
+                            "ollama stream returned no content/tools — "
+                            "falling back to non-streaming call to recover"
                         )
                         # Content was already streamed as empty so nothing to clear,
                         # but reset content_started so we don't skip the token emit below.
