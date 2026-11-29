@@ -204,9 +204,45 @@
       </div>
     </div>
 
+    <div id="command-panel" class="edit-panel">
+      <div class="edit-header">
+        <h2>Run Command</h2>
+      </div>
+      <div class="edit-content">
+        <div class="edit-single" id="command-single">
+          <div class="edit-single-header">
+            <span class="badge action-badge action-run_command" id="command-badge">RUN COMMAND</span>
+            <span class="edit-card-path" id="command-cwd"></span>
+          </div>
+          <div class="edit-card-diff" id="command-box">
+            <div class="diff-pane" style="flex:1;">
+              <div class="diff-pane-header">Command (runs in PowerShell, inside the repo)</div>
+              <div class="diff-code" id="command-text"></div>
+            </div>
+          </div>
+          <div class="edit-error" id="command-warning" style="display:none;"></div>
+        </div>
+        <div class="edit-actions-bar">
+          <div class="edit-reason" id="command-reason-wrap">
+            <label for="command-reject-reason" class="edit-reason-label">rejection reason (optional)</label>
+            <textarea id="command-reject-reason" class="edit-reject-reason"
+              rows="1" placeholder="why are you rejecting this command? the model sees this..."></textarea>
+          </div>
+          <div class="edit-actions-buttons">
+            <button class="btn-approve-edit" id="btn-approve-command">Approve &amp; Run</button>
+            <button class="btn-reject-edit" id="btn-reject-command">Reject</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="input-area">
       <div class="input-toolbar">
         <div class="input-toolbar-left">
+          <button class="chip-toggle" id="chip-mode-toggle" title="Switch agent mode: Assistant (aiWorkspace) or Coding (repo root). Locked once a chat starts.">
+            <span class="chip-icon">🤖</span> <span id="mode-chip-label">Assistant</span>
+          </button>
+          <input type="hidden" id="agent-mode" value="assistant">
           <button class="chip-toggle" id="chip-cloud-toggle" title="Toggle cloud/local model">
             <span class="chip-icon">☁️</span> <span id="cloud-chip-label">Local</span>
           </button>

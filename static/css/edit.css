@@ -185,6 +185,18 @@ body.edit-pending #messages {
 .action-insert_before { background: #3b82f6; color: #fff; }
 .action-insert_after { background: #8b5cf6; color: #fff; }
 .action-create { background: var(--ok); color: var(--bg); }
+.action-delete { background: #ef4444; color: #fff; }
+.action-run_command { background: #f59e0b; color: var(--bg); }
+
+/* Command confirm: the command text block reuses the diff-code styling but is
+   a single monospace pane (not a before/after diff). */
+#command-text {
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.82rem;
+    color: var(--text);
+}
 
 .edit-card-path {
     flex: 1;

@@ -85,15 +85,21 @@ __all__ = [
 ]
 
 
-def _resolve_preview(edit_inputs: dict) -> dict:
+def _resolve_preview(edit_inputs: dict, root=None) -> dict:
     """Resolve an edit's inputs against the file AS IT IS NOW and return the
     contract ``preview`` shape. Never raises — a stale/invalid edit becomes
     ``{"ok": false, "error": "<msg>"}``. Used by the propose path, the resume
     path, and GET /pending_edit so all three render/apply against current state.
 
+    ``root`` is the workspace root the edit is jailed to: assistant mode uses
+    the default (aiWorkspace); coding mode passes the repo root (config.ROOT_DIR).
+
     On success: ``{"ok": true, "old_content", "new_content", "target_path"}``."""
     from tools.files import WORKSPACE_ROOT
     from tools.edit import resolve_edit, ReadOnlyPathError
+
+    if root is None:
+        root = WORKSPACE_ROOT
 
     edit = {
         "path": edit_inputs.get("path", ""),
@@ -103,7 +109,7 @@ def _resolve_preview(edit_inputs: dict) -> dict:
         "replace_all": edit_inputs.get("replace_all", False),
     }
     try:
-        resolved = resolve_edit(WORKSPACE_ROOT, edit)
+        resolved = resolve_edit(root, edit)
     except ReadOnlyPathError as e:
         # Permanent policy denial (e.g. notesAppText/). Flag it so the gate can
         # reject with a clear reason and NOT burn anchor-retry attempts.

@@ -26,6 +26,10 @@ conversation.
 - **Voice input** — talk to it instead of typing.
 - **Semantic search** — finds things by meaning, not just keywords, across your
   workspace.
+- **Coding mode** — a separate agent rooted at the whole repo that
+  loops autonomously until the task is done, can run terminal commands (always
+  with your approval). Toggle it from
+  the composer. See "Coding mode" below.
 
 ## Notes
 
@@ -44,6 +48,43 @@ The default posture is private: run a local model with Ollama and your prompts,
 files, and memory never touch a third party. Web search and news reach out to
 their APIs when you use those tools, but the model itself can stay entirely on
 your machine. Cloud providers are there when you want them, not required.
+
+## Coding mode
+
+Alongside the default **assistant** mode there's a second **coding** mode. Toggle it with the chip in the composer
+before you send the first message; the mode is pinned for that conversation
+(start a new chat to switch).
+
+How it differs from assistant mode:
+
+- **Scope.** Assistant mode is confined to the `aiWorkspace/` folder. Coding
+  mode is rooted at the **repository root**, so it can read, search, and edit
+  the project's own source — including localAssist itself.
+- **The loop.** It keeps working after every tool result *and* after plain
+  text. Plain output does not end the turn — the agent must call
+  `attempt_completion` to finish, or `ask_followup` to pause and ask you a
+  question. A high safety cap backstops a stuck model; the stop button in the
+  UI is your interrupt.
+- **Tools.** It reuses file read/edit and web search, plus a repo-rooted
+  keyword/glob/fuzzy file search (no semantic index over the repo), and adds
+  `run_command` for terminal commands.
+- **Edits.** Same approve / auto-approve flow as assistant mode.
+
+### Running commands — always confirmed
+
+Every terminal command the agent wants to run is shown to you for approval
+before it executes. There is no auto-run for commands (the auto-approve chip
+covers edits only). Commands are validated first: anything that visibly tries
+to leave the repo — `..`, absolute paths, drive letters, or home-directory
+references (`~`, `$HOME`, `%USERPROFILE%`) — is rejected before you ever see it.
+
+**This is not a sandbox.** Setting the working directory to the repo root only
+controls where a command *starts*; a shell command can still reach elsewhere
+through environment variables, concatenation, or a child process. The
+validation is best-effort escape detection. **Your approval is the real safety
+control** — read each command before you approve it. Because coding mode can
+edit and run commands against the repository itself, treat it with the same
+care you'd give a terminal.
 
 ## MCP servers
 

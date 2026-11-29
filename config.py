@@ -258,4 +258,4 @@ def save_memory(data: dict):
 # Tools whose call must be confirmed by the user (break-and-resume): when one
 # is called, the turn ends with the tool call left UNANSWERED in the DB and the
 # UI surfaces a pending approval derived from DB truth.
-REQUIRES_CONFIRMATION = {"propose_edit"}
+REQUIRES_CONFIRMATION = {"propose_edit", "run_command"}

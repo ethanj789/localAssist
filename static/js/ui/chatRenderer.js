@@ -777,3 +777,72 @@ export function appendOllamaStats(msgBody, stats) {
     el.textContent = parts.join(' · ');
     msgBody.appendChild(el);
 }
+
+
+/**
+ * Render the coding agent's attempt_completion summary as a distinct block in
+ * the message flow (chronologically after all tool pills). Markdown-rendered,
+ * since summaries often use bullets / `code`. This is the agent's conclusion,
+ * not a tool-plumbing pill.
+ */
+export function renderCompletionBlock(msgDiv, summary) {
+    const flow = msgDiv.querySelector('.msg-flow');
+    if (!flow) return;
+    const block = document.createElement('div');
+    block.className = 'completion-block';
+    const header = document.createElement('div');
+    header.className = 'completion-header';
+    header.textContent = '✓ Task complete';
+    const body = document.createElement('div');
+    body.className = 'completion-body md-content';
+    body.innerHTML = marked.parse(summary || 'Task complete.');
+    block.appendChild(header);
+    block.appendChild(body);
+    flow.appendChild(block);
+}
+
+/**
+ * Render an ask_followup question as a distinct block in the message flow.
+ * The user's next message answers it (there is no special resume).
+ */
+export function renderFollowupBlock(msgDiv, question) {
+    const flow = msgDiv.querySelector('.msg-flow');
+    if (!flow) return;
+    const block = document.createElement('div');
+    block.className = 'completion-block followup-block';
+    const header = document.createElement('div');
+    header.className = 'completion-header';
+    header.textContent = '❓ Needs your input';
+    const body = document.createElement('div');
+    body.className = 'completion-body md-content';
+    body.innerHTML = marked.parse(question || '');
+    block.appendChild(header);
+    block.appendChild(body);
+    flow.appendChild(block);
+}
+
+
+/**
+ * Render a run_command result as its own block in the message flow (coding
+ * mode). A dedicated block rather than a pill-in-group, so on the resumed
+ * stream it lands in document order at the top of the turn — the output of the
+ * command the user just approved — instead of merging into the next turn's
+ * collapsed pill group. The body is monospace + scrollable (command output can
+ * be long); collapsible via <details>.
+ */
+export function renderCommandResultBlock(msgDiv, command, result) {
+    const flow = msgDiv.querySelector('.msg-flow');
+    if (!flow) return;
+    const details = document.createElement('details');
+    details.className = 'command-result-block';
+    details.open = true;
+    const summary = document.createElement('summary');
+    summary.className = 'command-result-summary';
+    summary.textContent = command ? `$ ${command}` : '$ command result';
+    details.appendChild(summary);
+    const pre = document.createElement('pre');
+    pre.className = 'command-result-body';
+    pre.textContent = (result || '').trim();
+    details.appendChild(pre);
+    flow.appendChild(details);
+}

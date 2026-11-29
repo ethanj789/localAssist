@@ -39,6 +39,12 @@ def init_db():
             conn.execute("ALTER TABLE conversations ADD COLUMN provider TEXT")
         except Exception:
             pass  # column already exists
+        # Migrate: add mode column — "assistant" (default) or "coding". Pins the
+        # conversation to one agent mode (assistant=aiWorkspace, coding=repo root).
+        try:
+            conn.execute("ALTER TABLE conversations ADD COLUMN mode TEXT")
+        except Exception:
+            pass  # column already exists
         # Migrate: add thinking_content column for storing thinking tokens
         try:
             conn.execute("ALTER TABLE messages ADD COLUMN thinking_content TEXT")
@@ -76,13 +82,13 @@ def init_db():
         conn.commit()
 
 
-def create_conversation(title="New Chat", provider: str | None = None) -> str:
+def create_conversation(title="New Chat", provider: str | None = None, mode: str = "assistant") -> str:
     conv_id = str(uuid.uuid4())
     now = datetime.utcnow().isoformat()
     with get_db_connection() as conn:
         conn.execute(
-            "INSERT INTO conversations (id, title, provider, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (conv_id, title, provider, now, now)
+            "INSERT INTO conversations (id, title, provider, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, title, provider, mode, now, now)
         )
         conn.commit()
     return conv_id
@@ -90,14 +96,14 @@ def create_conversation(title="New Chat", provider: str | None = None) -> str:
 def get_conversations() -> list[dict]:
     with get_db_connection() as conn:
         rows = conn.execute(
-            "SELECT id, title, provider, created_at, updated_at FROM conversations ORDER BY updated_at DESC"
+            "SELECT id, title, provider, mode, created_at, updated_at FROM conversations ORDER BY updated_at DESC"
         ).fetchall()
         return [dict(r) for r in rows]
 
 def get_conversation(conversation_id: str) -> dict | None:
     with get_db_connection() as conn:
         row = conn.execute(
-            "SELECT id, title, provider, created_at, updated_at FROM conversations WHERE id = ?",
+            "SELECT id, title, provider, mode, created_at, updated_at FROM conversations WHERE id = ?",
             (conversation_id,)
         ).fetchone()
         return dict(row) if row else None
@@ -135,6 +141,16 @@ def resolve_conversation_provider(conversation_id: str, fallback_provider: str) 
         return fallback_provider
 
     return conv.get("provider") or fallback_provider
+
+
+def resolve_conversation_mode(conversation_id: str, fallback_mode: str = "assistant") -> str:
+    """Return the conversation's pinned agent mode ("assistant" | "coding").
+    Mirrors resolve_conversation_provider: a conversation keeps the mode it was
+    created with for its whole life. Falls back for unknown conversations."""
+    conv = get_conversation(conversation_id)
+    if not conv:
+        return fallback_mode
+    return conv.get("mode") or fallback_mode
 
 
 def get_conversation_title(conversation_id: str) -> str | None:
@@ -273,6 +289,16 @@ def update_conversation_title(conversation_id: str, title: str):
             (title, now, conversation_id)
         )
         conn.commit()
+
+def update_conversation_mode(conversation_id: str, mode: str):
+    """Record the agent mode ("assistant"|"coding") for this conversation."""
+    with get_db_connection() as conn:
+        conn.execute(
+            "UPDATE conversations SET mode = ? WHERE id = ?",
+            (mode, conversation_id)
+        )
+        conn.commit()
+
 
 def update_conversation_provider(conversation_id: str, provider: str):
     """Record which provider (groq|ollama) was used for this conversation."""

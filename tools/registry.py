@@ -338,6 +338,63 @@ async def list_tools() -> list[types.Tool]:
             }
         ),
         types.Tool(
+            name="run_command",
+            description=(
+                "Run a terminal command (PowerShell) in the repository. CODING MODE ONLY. "
+                "Every command is shown to the user for approval before it runs — there is no "
+                "auto-run. Commands must stay inside the repository root: do NOT use '..', "
+                "absolute paths, drive letters, or home-directory references (~, $HOME, "
+                "%USERPROFILE%) — such commands are rejected before the user ever sees them. "
+                "Use paths relative to the repo root. Prefer short, single-purpose commands. "
+                "Output (stdout/stderr + exit code) is captured and returned to you, truncated "
+                "if very large. Long-running/interactive processes (dev servers, watchers) will "
+                "time out — do not start them."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "The command to run (PowerShell syntax)."},
+                    "cwd": {"type": "string", "description": "Optional working directory, relative to the repo root. Defaults to the repo root."}
+                },
+                "required": ["command"]
+            }
+        ),
+        types.Tool(
+            name="ask_followup",
+            description=(
+                "Pause and ask the user a question when you are genuinely blocked and cannot "
+                "proceed without their input (a decision, a missing detail, a choice between "
+                "approaches). CODING MODE ONLY. This ENDS the current turn — the user's next "
+                "message is their answer. Use sparingly: prefer to investigate with your tools "
+                "(search_workspace, read_file, run_command) before asking. Do not ask for "
+                "permission to do the obvious work you were already asked to do."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "The specific question to ask the user."}
+                },
+                "required": ["question"]
+            }
+        ),
+        types.Tool(
+            name="attempt_completion",
+            description=(
+                "Signal that the task is complete. Call this when you have "
+                "finished the user's request — it ENDS the turn. In coding mode the loop keeps "
+                "running after every tool result AND after any plain text you write, so plain "
+                "output does NOT finish the task; you MUST call attempt_completion to stop. "
+                "Provide a concise summary of what you did (files changed, commands run, result)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string", "description": "A concise summary of what was accomplished."}
+                },
+                "required": ["summary"]
+            }
+        ),
+        types.Tool(
             name="plan",
             description=(
                 "Manage a step-by-step plan for the current task. "
@@ -483,6 +540,12 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
         # Plan tool is intercepted in agent.py (needs conversation_id).
         # If it somehow reaches here, return a no-op acknowledgment.
         return [types.TextContent(type="text", text="OK (handled by agent)")]
+    elif name in ("run_command", "ask_followup", "attempt_completion"):
+        # Coding-mode tools. run_command is gated (REQUIRES_CONFIRMATION) and
+        # executed in resume_after_confirmation; ask_followup/attempt_completion
+        # are intercepted in agent/coding/loop.py as turn terminators. These
+        # stubs exist only so the schemas are advertised via list_tools().
+        return [types.TextContent(type="text", text="OK (handled by coding agent)")]
     elif name in ("subagent_search", "subagent_context"):
         # Intercepted in agent/loop.py (needs conversation_id + tool_call_id).
         # Dead no-op stub — exists only so the schema is advertised via

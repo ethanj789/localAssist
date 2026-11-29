@@ -17,9 +17,10 @@ import {
 import { initWebSpeechVoice, bindWebSpeechButton } from './api/webSpeechVoice.js';
 import { initMemoryUI } from './ui/memory.js';
 import { initEditPanel, loadPendingEdit, clearPendingEdit, maybeAutoApprovePending } from './ui/editPanel.js';
+import { initCommandPanel, loadPendingCommand, clearPendingCommand } from './ui/commandPanel.js';
 import { initSubagentPanel, loadSubagentRuns } from './ui/subagentPanel.js';
 import { initDrawers } from './ui/drawer.js';
-import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderMarkdown, renderMath, appendEditPill, toolRequestLabel, appendToolResultPill } from './ui/chatRenderer.js';
+import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderMarkdown, renderMath, appendEditPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from './ui/chatRenderer.js';
 import { initSkillsAutocomplete, loadSkills, isDropdownVisible } from './ui/skillsAutocomplete.js';
 import { initAttachments } from './ui/attachments.js';
 import { initQuotes } from './ui/quotes.js';
@@ -35,6 +36,7 @@ async function init() {
     bindButtons();
     initMemoryUI();
     initEditPanel();
+    initCommandPanel();
     initSubagentPanel();
     initDrawers(); // shared backdrop + click-outside for the bare .drawer-panel surfaces
     initCustomSelect();
@@ -49,9 +51,10 @@ async function init() {
     // Hook up custom events
     document.addEventListener('conversations-updated', loadConversations);
     document.addEventListener('conversation-id-updated', (e) => {
-        // A message just created/continued a conversation — pin the provider so
-        // it can't be switched mid-chat.
+        // A message just created/continued a conversation — pin the provider
+        // and the agent mode so neither can be switched mid-chat.
         setProviderLocked(true);
+        setModeLocked(true);
         loadConversations();
     });
     document.addEventListener('conversation-title-updated', (e) => {
@@ -344,6 +347,22 @@ function initCustomSelect() {
         });
     }
 
+    // Agent mode chip: Assistant <-> Coding. Writes #agent-mode (read by
+    // sendMessage). Mode is pinned per conversation: the chip is locked (via
+    // setModeLocked) once a chat has started, matching the provider lock.
+    const modeChip = document.getElementById('chip-mode-toggle');
+    if (modeChip) {
+        modeChip.addEventListener('click', () => {
+            if (modeChip.classList.contains('disabled')) {
+                showToast('Mode is locked for this chat — start a new chat to switch');
+                return;
+            }
+            const hidden = document.getElementById('agent-mode');
+            const next = (hidden && hidden.value === 'coding') ? 'assistant' : 'coding';
+            reflectMode(next);
+        });
+    }
+
     // Auto-approve chip: frontend-only, per-session, defaults off. Its own
     // `.active` class is the single source of truth — editPanel reads it to
     // decide whether to auto-approve a valid pending edit. Not persisted.
@@ -355,6 +374,30 @@ function initCustomSelect() {
             if (on) maybeAutoApprovePending();
         });
     }
+}
+
+// ====== AGENT MODE (assistant | coding) ======
+
+/** Reflect a mode in the chip + hidden input without hitting the backend. */
+function reflectMode(mode) {
+    const m = mode === 'coding' ? 'coding' : 'assistant';
+    const hidden = document.getElementById('agent-mode');
+    if (hidden) hidden.value = m;
+    const chip = document.getElementById('chip-mode-toggle');
+    const label = document.getElementById('mode-chip-label');
+    if (chip) chip.classList.toggle('active', m === 'coding');
+    if (label) label.textContent = m === 'coding' ? 'Coding' : 'Assistant';
+}
+
+/** Lock/unlock the mode chip (locked once a conversation has started). */
+function setModeLocked(locked) {
+    const chip = document.getElementById('chip-mode-toggle');
+    if (!chip) return;
+    chip.classList.toggle('disabled', locked);
+    chip.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    chip.title = locked
+        ? 'Mode is locked for this chat — start a new chat to switch'
+        : 'Switch agent mode: Assistant (aiWorkspace) or Coding (repo root).';
 }
 
 // ====== CONVERSATION MANAGEMENT ======
@@ -520,6 +563,12 @@ async function selectConversation(id) {
         reflectProvider(convProvider);
         setProviderLocked(true);
 
+        // Pin the UI to the conversation's stored agent mode, locked (the
+        // backend ignores a mismatched request mode for an existing chat).
+        const convMode = details.conversation?.mode || 'assistant';
+        reflectMode(convMode);
+        setModeLocked(true);
+
         renderConversationHistory(details.messages, id);
 
         document.querySelectorAll('.conversation-item').forEach(item => {
@@ -534,6 +583,7 @@ async function selectConversation(id) {
         // close / reload / server restart). Renders the modal + locks input if
         // one exists, otherwise clears any stale modal.
         loadPendingEdit(id);
+        loadPendingCommand(id);
 
         // Restore this conversation's past subagent runs into the panel (panel
         // stays hidden by default — the user opens it via the button).
@@ -586,6 +636,9 @@ function renderConversationHistory(messages, conversationId) {
     // labeled with the tool that produced it (results are stored in separate
     // rows linked only by tool_call_id).
     const toolNameByCallId = new Map();
+    // tool_call_id → command string, so a run_command result row renders as a
+    // command-result block labeled with the command that produced it.
+    const commandByCallId = new Map();
 
     messages.forEach(msg => {
         if (msg.role === 'user') {
@@ -633,6 +686,19 @@ function renderConversationHistory(messages, conversationId) {
                 flow.appendChild(details);
             }
 
+            // Rationale: a coding-mode assistant message can carry BOTH content
+            // (the one-line rationale written before the call) AND tool_calls.
+            // Render that rationale into the flow BEFORE the tool pills so the
+            // order matches the live stream (rationale → action). A plain final
+            // answer (content, no tool_calls) is handled by the body mdDiv below.
+            if (msg.content && msg.tool_calls && msg.tool_calls.length > 0) {
+                const rat = document.createElement('div');
+                rat.className = 'md-content coding-text-block';
+                flow.appendChild(rat);
+                renderMarkdown(rat, msg.content);
+                renderMath(rat);
+            }
+
             // Render tool calls as pills in the flow container. Edits get the
             // SAME rich expandable pill (action/path/anchor/content) they had
             // during the live stream — the args are persisted in the stored
@@ -659,13 +725,26 @@ function renderConversationHistory(messages, conversationId) {
                             content: args.content || '',
                             summary: args.summary || '',
                         });
+                    } else if (name === 'attempt_completion') {
+                        // Coding terminator: same completion block as the live
+                        // stream, not a generic tool pill.
+                        renderCompletionBlock(div, args.summary || 'Task complete.');
+                    } else if (name === 'ask_followup') {
+                        renderFollowupBlock(div, args.question || '');
+                    } else if (name === 'run_command') {
+                        // Show the proposed command as a pill; its result row
+                        // (below) renders as a command-result block.
+                        if (callId) commandByCallId.set(callId, args.command || '');
+                        appendPill(div, `$ ${args.command || ''}`, 'done');
                     } else {
                         appendPill(div, toolRequestLabel(name, args), 'done');
                     }
                 });
             }
 
-            if (msg.content) {
+            // Plain final answer (content with NO tool_calls). A tool-call turn's
+            // content is the rationale, already rendered into the flow above.
+            if (msg.content && !(msg.tool_calls && msg.tool_calls.length > 0)) {
                 const mdDiv = document.createElement('div');
                 mdDiv.className = 'md-content';
                 body.appendChild(mdDiv);
@@ -681,7 +760,18 @@ function renderConversationHistory(messages, conversationId) {
             const host = lastAssistantDiv;
             if (host && msg.content) {
                 const name = toolNameByCallId.get(msg.tool_call_id) || 'tool';
-                appendToolResultPill(host, name, msg.content);
+                // The coding terminators already rendered their own block from
+                // the assistant tool_calls row above; their stored tool-result
+                // rows are internal bookkeeping, so don't double-render them.
+                if (name === 'attempt_completion' || name === 'ask_followup') {
+                    // skip — block already rendered from the tool_calls row
+                } else if (name === 'run_command') {
+                    // Render the command output as a command-result block,
+                    // matching the live stream.
+                    renderCommandResultBlock(host, commandByCallId.get(msg.tool_call_id) || '', msg.content);
+                } else {
+                    appendToolResultPill(host, name, msg.content);
+                }
             }
         }
     });
@@ -743,6 +833,10 @@ function startNewChat(showNotification = true) {
     // Fresh chat: unlock provider switching and reset to Local default.
     setProviderLocked(false);
     reflectProvider('ollama');
+
+    // Fresh chat: unlock mode switching and reset to Assistant.
+    setModeLocked(false);
+    reflectMode('assistant');
 
     // Only show the toast when this is a deliberate "New Chat" action, not the
     // click Event (the button handler passes the event as the first arg) and

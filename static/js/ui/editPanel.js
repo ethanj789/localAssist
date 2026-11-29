@@ -220,7 +220,9 @@ export async function loadPendingEdit(conversationId) {
         if (!res.ok) { clearPendingEdit(); return; }
         // Contract: body is `null` (HTTP 200) when nothing is pending.
         const data = await res.json();
-        if (data && data.toolCallId) {
+        // A pending run_command (kind:"command") is handled by commandPanel.js,
+        // not here — the edit modal only renders edit-kind payloads.
+        if (data && data.toolCallId && data.kind !== 'command') {
             showPendingEdit(data);
         } else {
             clearPendingEdit();

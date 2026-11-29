@@ -1,10 +1,12 @@
 import { API } from '../constants.js';
 import { escHtml, setStatus, showToast, scrollToBottom } from '../utils/dom.js';
-import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, appendOllamaStats, renderMath, upgradeFileChipLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill } from '../ui/chatRenderer.js';
+import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, appendOllamaStats, renderMath, upgradeFileChipLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from '../ui/chatRenderer.js';
 import { handleConfirmRequired, hasPendingEdit } from '../ui/editPanel.js';
+import { handleCommandConfirm } from '../ui/commandPanel.js';
 import { handleSubagentEvent, resetSubagentBatch } from '../ui/subagentPanel.js';
 import { getPendingAttachments, hasPendingAttachments, clearPendingAttachments } from '../ui/attachments.js';
 import { getPendingQuote, hasPendingQuote, clearPendingQuote } from '../ui/quotes.js';
+import { hasPendingCommand } from '../ui/commandPanel.js';
 
 export let isStreaming = false;
 export let currentConversationId = null;
@@ -72,6 +74,10 @@ export async function sendMessage(customText = null) {
         showToast('Resolve the pending edit before sending a new message.');
         return;
     }
+    if (hasPendingCommand()) {
+        showToast('Approve or reject the pending command before sending a new message.');
+        return;
+    }
 
     let text = '';
     if (customText && typeof customText === 'string') {
@@ -122,6 +128,9 @@ export async function sendMessage(customText = null) {
     const thinkEl = document.getElementById('cfg-ollama-thinking');
     const ollamaThinking = thinkEl ? thinkEl.checked : false;
 
+    const modeEl = document.getElementById('agent-mode');
+    const agentMode = modeEl ? modeEl.value : 'assistant';
+
     currentAbortController = new AbortController();
     const signal = currentAbortController.signal;
 
@@ -135,6 +144,7 @@ export async function sendMessage(customText = null) {
                 conversation_id: currentConversationId,
                 ollama_thinking: ollamaThinking,
                 attachments: outgoing,
+                mode: agentMode,
             }),
             signal,
         });
@@ -308,8 +318,56 @@ export function handleStreamError(e, state) {
     }
 }
 
+/**
+ * Close the currently-open thinking block (if any) and mark thinking as
+ * interrupted so the NEXT thinking_token starts a fresh block. In sequential
+ * (coding) mode it ALSO closes the current plain-text block so the next content
+ * run starts a fresh block below. Keeps the transcript a real chronological
+ * sequence (text → thinking → tool → text → completion …) instead of merging
+ * consecutive turns into one top-anchored block. Shared by every "an action
+ * happened" event (tool/edit/command/completion/thinking).
+ */
+function interruptThinking(state) {
+    if (state.thinkingBlock && state.thinkingBlock.open) {
+        state.thinkingBlock.open = false;
+        const summary = state.thinkingBlock.querySelector('.thinking-summary');
+        if (summary) summary.textContent = '💭 thoughts';
+    }
+    if (state.thinkingBlock) state._thinkingInterrupted = true;
+    // Sequential mode: end the current text run so the next token starts a new
+    // block appended at the current tail of the flow.
+    if (state.sequential) state._textInterrupted = true;
+}
+
+/**
+ * Sequential (coding) mode: return the active plain-text block, creating a
+ * fresh `.md-content` appended to the message flow when none is active or the
+ * previous one was interrupted by an action. Each content run becomes its own
+ * block, rendered in arrival order alongside pills/thinking.
+ */
+function currentTextBlock(state, aDiv) {
+    if (!state._textBlock || state._textInterrupted) {
+        const flow = aDiv.querySelector('.msg-flow');
+        const block = document.createElement('div');
+        block.className = 'md-content coding-text-block';
+        block._raw = '';
+        flow.appendChild(block);
+        state._textBlock = block;
+        state._textInterrupted = false;
+    }
+    return state._textBlock;
+}
+
 export function handleStreamEvent(event, data, state) {
     const { aDiv, mdDiv } = state;
+
+    if (event === 'coding_mode') {
+        // Coding turn: switch plain-text rendering to sequential blocks (see
+        // currentTextBlock). Hide the single top-anchored assistant mdDiv so it
+        // doesn't sit empty above the sequence.
+        state.sequential = true;
+        if (mdDiv) mdDiv.style.display = 'none';
+    }
 
     if (event === 'conversation_id') {
         setCurrentConversationId(data);
@@ -338,9 +396,7 @@ export function handleStreamEvent(event, data, state) {
     }
 
     if (event === 'token') {
-        state.fullText += data;
-        renderMarkdown(mdDiv, state.fullText);
-        // Collapse all thinking blocks once when response content starts
+        // Collapse any open thinking block once content starts (both modes).
         if (!state._thinkingCollapsed) {
             state._thinkingCollapsed = true;
             const flow = aDiv.querySelector('.msg-flow');
@@ -350,19 +406,41 @@ export function handleStreamEvent(event, data, state) {
                 if (summary) summary.textContent = '💭 thoughts';
             });
         }
+        if (state.sequential) {
+            // Coding: append to the current sequential text block (a new one if
+            // an action just interrupted), rendered in arrival order.
+            const block = currentTextBlock(state, aDiv);
+            block._raw += data;
+            renderMarkdown(block, block._raw);
+        } else {
+            state.fullText += data;
+            renderMarkdown(mdDiv, state.fullText);
+        }
     }
 
     if (event === 'clear_tokens') {
         // The model emitted some content tokens then decided to call a tool instead.
         // Wipe the streamed text so we don't show stray pre-tool content.
-        state.fullText = '';
-        mdDiv.innerHTML = '';
+        if (state.sequential) {
+            // Drop the in-progress sequential text block entirely.
+            if (state._textBlock) {
+                state._textBlock.remove();
+                state._textBlock = null;
+            }
+            state._textInterrupted = true;
+        } else {
+            state.fullText = '';
+            mdDiv.innerHTML = '';
+        }
         // Reset so thinking blocks collapse properly when real content arrives later
         state._thinkingCollapsed = false;
     }
 
     if (event === 'thinking_token') {
         const flow = aDiv.querySelector('.msg-flow');
+        // Thinking after a text run ends that run (sequential mode) so the next
+        // content block appears below the thinking, in order.
+        if (state.sequential) state._textInterrupted = true;
         // If there's no active thinking block (first time, or after a tool call),
         // create a new one so thinking and tool pills interleave chronologically.
         if (!state.thinkingBlock || state._thinkingInterrupted) {
@@ -386,16 +464,7 @@ export function handleStreamEvent(event, data, state) {
     if (event === 'tool_requested') {
         const info = JSON.parse(data);
         const label = toolRequestLabel(info.tool, info.args || {});
-        // Collapse the current thinking block if it's still open
-        if (state.thinkingBlock && state.thinkingBlock.open) {
-            state.thinkingBlock.open = false;
-            const summary = state.thinkingBlock.querySelector('.thinking-summary');
-            if (summary) summary.textContent = '💭 thoughts';
-        }
-        // Mark thinking as interrupted so next thinking_token creates a new block
-        if (state.thinkingBlock) {
-            state._thinkingInterrupted = true;
-        }
+        interruptThinking(state);  // close thinking + end text run (sequential)
         appendPill(aDiv, label, 'done');
     }
 
@@ -404,12 +473,7 @@ export function handleStreamEvent(event, data, state) {
         const label = info.label || (info.tool === 'web_search'
             ? `searching: "${info.args?.query}" (${info.count}/${info.max})`
             : `fetching: ${info.args?.url?.slice(0, 40)}...`);
-        if (state.thinkingBlock && state.thinkingBlock.open) {
-            state.thinkingBlock.open = false;
-            const summary = state.thinkingBlock.querySelector('.thinking-summary');
-            if (summary) summary.textContent = '💭 thoughts';
-            state._thinkingInterrupted = true;
-        }
+        interruptThinking(state);
         state.currentPill = appendPill(aDiv, label, 'active');
     }
 
@@ -433,13 +497,7 @@ export function handleStreamEvent(event, data, state) {
     }
 
     if (event === 'status') {
-        // If thinking was active, collapse it and mark interrupted
-        if (state.thinkingBlock && state.thinkingBlock.open) {
-            state.thinkingBlock.open = false;
-            const summary = state.thinkingBlock.querySelector('.thinking-summary');
-            if (summary) summary.textContent = '💭 thoughts';
-            state._thinkingInterrupted = true;
-        }
+        interruptThinking(state);
         appendPill(aDiv, data, 'done', { collapsed: true });
     }
 
@@ -462,6 +520,7 @@ export function handleStreamEvent(event, data, state) {
         // full args it tried (action/path/anchor/content). This fires whether
         // or not the edit is applicable — on auto-reject an edit_rejected pill
         // follows; on success the approval modal opens.
+        interruptThinking(state);
         const info = typeof data === 'string' ? JSON.parse(data) : data;
         appendEditPill(aDiv, info);
     }
@@ -474,11 +533,53 @@ export function handleStreamEvent(event, data, state) {
     }
 
     if (event === 'confirm_required') {
-        // A confirm-required tool (e.g. propose_edit) gated the turn. The turn
-        // ends here with the tool call left unanswered server-side; the modal
-        // drives /respond, which reopens this same stream path to resume.
+        // A confirm-required tool gated the turn. kind:"command" -> the command
+        // modal (coding mode); otherwise the edit modal. Both end the turn
+        // server-side with the call unanswered and drive /respond to resume.
         const payload = typeof data === 'string' ? JSON.parse(data) : data;
-        handleConfirmRequired(payload);
+        if (payload.kind === 'command') {
+            handleCommandConfirm(payload);
+        } else {
+            handleConfirmRequired(payload);
+        }
+    }
+
+    if (event === 'command_proposed') {
+        // A run_command reached the gate. Show it in the transcript as a pill.
+        interruptThinking(state);
+        const info = typeof data === 'string' ? JSON.parse(data) : data;
+        appendPill(aDiv, `$ ${info.command || ''}`, 'done');
+    }
+
+    if (event === 'command_result') {
+        // An approved command ran (resume path). Render its output as its own
+        // block so it lands in document order, not merged into a pill group.
+        interruptThinking(state);
+        const info = typeof data === 'string' ? JSON.parse(data) : data;
+        renderCommandResultBlock(aDiv, info.command || '', info.result || '');
+    }
+
+    if (event === 'command_rejected') {
+        // Validation auto-rejected a command before the user saw it. Render as a
+        // command-result block (consistent with run / user-reject outcomes).
+        interruptThinking(state);
+        const info = typeof data === 'string' ? JSON.parse(data) : data;
+        renderCommandResultBlock(aDiv, info.command || '', `✗ blocked by validation: ${info.error || 'invalid'}`);
+    }
+
+    if (event === 'attempt_completion') {
+        // The coding agent finished. Render the summary as a distinct markdown
+        // completion block below the transcript — the agent's real conclusion,
+        // not a tool-plumbing pill.
+        interruptThinking(state);
+        const info = typeof data === 'string' ? JSON.parse(data) : data;
+        renderCompletionBlock(aDiv, info.summary || 'Task complete.');
+    }
+
+    if (event === 'ask_followup') {
+        interruptThinking(state);
+        const info = typeof data === 'string' ? JSON.parse(data) : data;
+        renderFollowupBlock(aDiv, info.question || '');
     }
 
     if (event === 'subagent_start' || event === 'subagent_token' ||
@@ -583,6 +684,11 @@ export function handleStreamEvent(event, data, state) {
 
         // Final math typeset pass — done once here rather than per-token.
         if (mdDiv) renderMath(mdDiv);
+        // Sequential (coding) mode: typeset each sequential text + completion
+        // block (the single mdDiv is hidden/empty in that mode).
+        if (state.sequential) {
+            aDiv.querySelectorAll('.coding-text-block, .completion-body').forEach(el => renderMath(el));
+        }
         // Also typeset any thinking blocks now that streaming is complete.
         aDiv.querySelectorAll('.thinking-content').forEach(el => renderMath(el));
 

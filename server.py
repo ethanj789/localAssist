@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, get_raw_memory, save_memory
+from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -242,6 +242,10 @@ async def reindex_ocr():
 class ChatRequest(BaseModel):
     message: str
     model: str = "default"
+    # Agent mode: "assistant" (default, pinned to aiWorkspace) or "coding"
+    # (Cline-style loop rooted at the repo). Pinned per conversation on the
+    # first message, like provider.
+    mode: str = "assistant"
     conversation_id: str | None = None
     ollama_thinking: bool = False
     # List of attachments the user added (images, PDFs, and future doc types —
@@ -468,15 +472,25 @@ def _pending_edit_payload(conversation_id: str) -> dict | None:
     raw_args = pending.get("arguments") or "{}"
     if isinstance(raw_args, str):
         try:
-            edit_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
+            pending_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
         except json.JSONDecodeError:
-            edit_args = {}
+            pending_args = {}
     else:
-        edit_args = raw_args or {}
+        pending_args = raw_args or {}
+
+    # A pending run_command (coding mode) reloads into the COMMAND modal, not the
+    # edit modal. The frontend keys off `kind`: commandPanel renders kind=="command",
+    # editPanel renders everything else. So this must carry kind for both shapes.
+    if pending.get("name") == "run_command":
+        from agent.coding.gate import build_command_preview
+        command = (pending_args.get("command") or "").strip()
+        cwd = pending_args.get("cwd") or ""
+        return build_command_preview(pending["tool_call_id"], conversation_id, command, cwd)
+
     # Sanitize invalid JSON escapes so the preview rendered on chat open/reload
     # matches the byte-correct content that will be written on approve.
     from tools.edit import strip_invalid_json_escapes
-    edit_args = strip_invalid_json_escapes(edit_args)
+    edit_args = strip_invalid_json_escapes(pending_args)
 
     edit_inputs = {
         "path": edit_args.get("path", ""),
@@ -486,10 +500,16 @@ def _pending_edit_payload(conversation_id: str) -> dict | None:
         "replace_all": bool(edit_args.get("replace_all", False)),
         "summary": edit_args.get("summary", ""),
     }
-    preview = agent._resolve_preview(edit_inputs)
+    # Jail the preview to the conversation's mode-coupled root (coding edits are
+    # rooted at the repo, assistant edits at aiWorkspace) so the reload preview
+    # matches what resume_after_confirmation will write.
+    conv_mode = db.resolve_conversation_mode(conversation_id, "assistant")
+    edit_root = ROOT_DIR if conv_mode == "coding" else None
+    preview = agent._resolve_preview(edit_inputs, root=edit_root)
     return {
         "toolCallId": pending["tool_call_id"],
         "conversation_id": conversation_id,
+        "kind": "edit",
         "tool": pending["name"],
         "edit": {
             "path": edit_inputs["path"],
@@ -577,9 +597,10 @@ async def get_dashboard(city: str = "", news: str = "general"):
 @app.post("/chat")
 async def chat(req: ChatRequest):
     current_provider = llm_provider.get_effective_provider(CONFIG)
+    req_mode = req.mode if req.mode in ("assistant", "coding") else "assistant"
     conv_id = req.conversation_id
     if not conv_id:
-        conv_id = db.create_conversation(provider=current_provider)
+        conv_id = db.create_conversation(provider=current_provider, mode=req_mode)
     else:
         # Backstop: refuse a new message while a confirm-required edit is still
         # pending for this conversation. The FE should already disable input;
@@ -608,9 +629,13 @@ async def chat(req: ChatRequest):
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
 
+    # Mode is pinned per conversation (like provider): an existing conversation
+    # keeps the mode it was created with, regardless of what the request sends.
+    effective_mode = db.resolve_conversation_mode(conv_id, req_mode)
+
     # Normal chat flow
     return StreamingResponse(
-        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments),
+        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments, mode=effective_mode),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

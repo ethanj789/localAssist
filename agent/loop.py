@@ -74,6 +74,13 @@ async def _run_tool_loop(
     max_tools = CONFIG["max_tools"]
     max_memory = 3
 
+    # Coding-only tools must never be advertised to the assistant — they belong
+    # to the coding loop's own roster. list_tools() advertises them for the
+    # coding path, so strip them here once (keeps both the local KV-stable path
+    # and the remote filter from ever offering them).
+    _CODING_ONLY = {"run_command", "ask_followup", "attempt_completion"}
+    ollama_tools = [t for t in ollama_tools if t.get("function", {}).get("name") not in _CODING_ONLY]
+
     while True:
         try:
             # Skip pruning on local (ollama) to preserve KV cache prefix

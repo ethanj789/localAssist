@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import AsyncGenerator
 
-from config import CONFIG
+from config import CONFIG, ROOT_DIR
 import llm_provider
 
 from .sse import _sse
@@ -17,7 +17,7 @@ from .loop import _run_tool_loop
 log = logging.getLogger(__name__)
 
 
-async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None) -> AsyncGenerator[str, None]:
+async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None, mode: str = "assistant") -> AsyncGenerator[str, None]:
     # `attachments` is the whole attachment bucket from the request. Each item
     # is a `data:<mime>;base64,...` URL (or a {name, dataUrl} object) — images,
     # PDFs, and future doc types all flow here.
@@ -153,22 +153,34 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
         yield _sse("status", f"got {len(mcp_tools)} tools")
 
         ollama_tools = build_ollama_tools(mcp_tools)
-        log.info("agent_loop: tools mapped")
+        log.info("agent_loop: tools mapped | mode=%s", mode)
         yield _sse("status", f"calling {resolved_provider}")
 
-        async for chunk in _run_tool_loop(
-            conversation_history,
-            conversation_id,
-            mcp,
-            resolved_provider,
-            use_remote_provider,
-            ollama_tools,
-            answer_model,
-            tool_model,
-            model_override,
-            ollama_thinking,
-        ):
-            yield chunk
+        if mode == "coding":
+            from .coding.loop import coding_tool_loop
+            async for chunk in coding_tool_loop(
+                conversation_history,
+                conversation_id,
+                mcp,
+                ollama_tools,
+                model_override,
+                ollama_thinking,
+            ):
+                yield chunk
+        else:
+            async for chunk in _run_tool_loop(
+                conversation_history,
+                conversation_id,
+                mcp,
+                resolved_provider,
+                use_remote_provider,
+                ollama_tools,
+                answer_model,
+                tool_model,
+                model_override,
+                ollama_thinking,
+            ):
+                yield chunk
 
 
     except Exception as e:
@@ -221,54 +233,70 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
         if not pending or pending["tool_call_id"] != toolCallId:
             # The caller (/respond) already validated this, but double-check so a
             # race (resolved in another tab) can't double-apply.
-            yield _sse("error", "No matching pending edit to resolve.")
+            yield _sse("error", "No matching pending action to resolve.")
             yield _sse("done", "{}")
             return
 
+        pending_name = pending.get("name")
         raw_args = pending.get("arguments") or "{}"
         if isinstance(raw_args, str):
             try:
-                edit_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
+                pending_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
             except json.JSONDecodeError:
-                edit_args = {}
+                pending_args = {}
         else:
-            edit_args = raw_args or {}
-        # Sanitize invalid JSON escapes here too: this is the path that actually
-        # WRITES the file on approve (args are read fresh from the DB, which may
-        # hold the raw, pre-sanitize stored arguments), so both the preview and
-        # the on-disk result stay byte-correct.
-        from tools.edit import strip_invalid_json_escapes
-        edit_args = strip_invalid_json_escapes(edit_args)
+            pending_args = raw_args or {}
 
-        edit_inputs = {
-            "path": edit_args.get("path", ""),
-            "action": edit_args.get("action", "replace"),
-            "anchor": edit_args.get("anchor", ""),
-            "content": edit_args.get("content", ""),
-            "summary": edit_args.get("summary", ""),
-        }
+        # The conversation's pinned mode decides which loop we resume into and,
+        # for edits, which root the edit is jailed to (coding = repo root).
+        conv_mode = db.resolve_conversation_mode(conversation_id, "assistant")
 
-        if decision == "approve":
-            preview = _resolve_preview(edit_inputs)
-            if preview.get("ok"):
-                # Apply: write the recomputed new_content to the resolved target.
-                target = Path(preview["target_path"])
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("w", encoding="utf-8") as f:
-                    f.write(preview["new_content"])
-                result_content = _applied_result(edit_inputs["path"], edit_inputs["action"])
-                yield _sse("status", "edit applied")
+        if pending_name == "run_command":
+            # ── Terminal command confirm (coding mode) ───────────────────────
+            from .coding.gate import apply_command_decision
+            command = (pending_args.get("command") or "").strip()
+            cwd = pending_args.get("cwd") or ""
+            result_content = await apply_command_decision(command, cwd, decision, reason)
+            yield _sse("status", "command executed" if decision == "approve" else "command rejected")
+            # Emit the result as its own block (not a pill) so it renders this
+            # turn in document order — the output of the command the user just
+            # approved — above the next turn's pills. Without a live emit the
+            # result only appeared on reload (from the stored tool row).
+            yield _sse("command_result", json.dumps({"command": command, "result": result_content}))
+        else:
+            # ── Edit confirm (propose_edit) ──────────────────────────────────
+            # Sanitize invalid JSON escapes here too: this is the path that
+            # actually WRITES the file on approve (args are read fresh from the
+            # DB, which may hold the raw, pre-sanitize stored arguments), so both
+            # the preview and the on-disk result stay byte-correct.
+            from tools.edit import strip_invalid_json_escapes
+            edit_args = strip_invalid_json_escapes(pending_args)
+
+            edit_inputs = {
+                "path": edit_args.get("path", ""),
+                "action": edit_args.get("action", "replace"),
+                "anchor": edit_args.get("anchor", ""),
+                "content": edit_args.get("content", ""),
+                "summary": edit_args.get("summary", ""),
+            }
+            # Coding edits are jailed to the repo root; assistant edits to aiWorkspace.
+            edit_root = ROOT_DIR if conv_mode == "coding" else None
+
+            if decision == "approve":
+                preview = _resolve_preview(edit_inputs, root=edit_root)
+                if preview.get("ok"):
+                    target = Path(preview["target_path"])
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("w", encoding="utf-8") as f:
+                        f.write(preview["new_content"])
+                    result_content = _applied_result(edit_inputs["path"], edit_inputs["action"])
+                    yield _sse("status", "edit applied")
+                else:
+                    result_content = _stale_result(preview.get("error", "unknown error"))
+                    yield _sse("status", "edit could not be applied (stale)")
             else:
-                # Stale anchor / file changed — do NOT write; let the model
-                # re-propose against current contents.
-                result_content = _stale_result(preview.get("error", "unknown error"))
-                yield _sse("status", "edit could not be applied (stale)")
-        else:
-            # reject (any non-approve decision is treated as a rejection).
-            # The user's reason (if any) is folded into the tool result so the
-            # model learns WHY and can adjust rather than blindly retrying.
-            result_content = _reject_result(reason)
-            yield _sse("status", "edit rejected")
+                result_content = _reject_result(reason)
+                yield _sse("status", "edit rejected")
 
         # Append the REAL tool result exactly once — this answers the dangling
         # confirm tool call and makes the conversation no longer "pending".
@@ -302,19 +330,31 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
         ollama_tools = build_ollama_tools(mcp_tools)
         yield _sse("status", f"calling {resolved_provider}")
 
-        async for chunk in _run_tool_loop(
-            conversation_history,
-            conversation_id,
-            mcp,
-            resolved_provider,
-            use_remote_provider,
-            ollama_tools,
-            answer_model,
-            tool_model,
-            "default",
-            False,
-        ):
-            yield chunk
+        if conv_mode == "coding":
+            from .coding.loop import coding_tool_loop
+            async for chunk in coding_tool_loop(
+                conversation_history,
+                conversation_id,
+                mcp,
+                ollama_tools,
+                "default",
+                False,
+            ):
+                yield chunk
+        else:
+            async for chunk in _run_tool_loop(
+                conversation_history,
+                conversation_id,
+                mcp,
+                resolved_provider,
+                use_remote_provider,
+                ollama_tools,
+                answer_model,
+                tool_model,
+                "default",
+                False,
+            ):
+                yield chunk
 
     except Exception as e:
         resp = getattr(e, "response", None)
