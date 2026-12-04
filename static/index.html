@@ -243,6 +243,10 @@
             <span class="chip-icon">🤖</span> <span id="mode-chip-label">Assistant</span>
           </button>
           <input type="hidden" id="agent-mode" value="assistant">
+          <input type="text" id="coding-root" class="chip-custom-input coding-root-input"
+                 placeholder="coding folder (blank = repo)" autocomplete="off" spellcheck="false"
+                 title="Folder the coding agent is rooted at. Blank or invalid falls back to the repo."
+                 style="display:none;">
           <button class="chip-toggle" id="chip-cloud-toggle" title="Toggle cloud/local model">
             <span class="chip-icon">☁️</span> <span id="cloud-chip-label">Local</span>
           </button>

@@ -131,6 +131,9 @@ export async function sendMessage(customText = null) {
     const modeEl = document.getElementById('agent-mode');
     const agentMode = modeEl ? modeEl.value : 'assistant';
 
+    const rootEl = document.getElementById('coding-root');
+    const codingRoot = (agentMode === 'coding' && rootEl) ? rootEl.value.trim() : '';
+
     currentAbortController = new AbortController();
     const signal = currentAbortController.signal;
 
@@ -145,6 +148,7 @@ export async function sendMessage(customText = null) {
                 ollama_thinking: ollamaThinking,
                 attachments: outgoing,
                 mode: agentMode,
+                coding_root: codingRoot,
             }),
             signal,
         });

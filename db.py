@@ -45,6 +45,14 @@ def init_db():
             conn.execute("ALTER TABLE conversations ADD COLUMN mode TEXT")
         except Exception:
             pass  # column already exists
+        # Migrate: add coding_root column — the folder a coding conversation is
+        # rooted at. Unset => repo root (config.ROOT_DIR). Coding-only; assistant
+        # ignores it. Latest-wins: rewritten whenever a coding /chat turn sends a
+        # new root, so a chat can be repointed without starting over.
+        try:
+            conn.execute("ALTER TABLE conversations ADD COLUMN coding_root TEXT")
+        except Exception:
+            pass  # column already exists
         # Migrate: add thinking_content column for storing thinking tokens
         try:
             conn.execute("ALTER TABLE messages ADD COLUMN thinking_content TEXT")
@@ -96,14 +104,14 @@ def create_conversation(title="New Chat", provider: str | None = None, mode: str
 def get_conversations() -> list[dict]:
     with get_db_connection() as conn:
         rows = conn.execute(
-            "SELECT id, title, provider, mode, created_at, updated_at FROM conversations ORDER BY updated_at DESC"
+            "SELECT id, title, provider, mode, coding_root, created_at, updated_at FROM conversations ORDER BY updated_at DESC"
         ).fetchall()
         return [dict(r) for r in rows]
 
 def get_conversation(conversation_id: str) -> dict | None:
     with get_db_connection() as conn:
         row = conn.execute(
-            "SELECT id, title, provider, mode, created_at, updated_at FROM conversations WHERE id = ?",
+            "SELECT id, title, provider, mode, coding_root, created_at, updated_at FROM conversations WHERE id = ?",
             (conversation_id,)
         ).fetchone()
         return dict(row) if row else None
@@ -151,6 +159,16 @@ def resolve_conversation_mode(conversation_id: str, fallback_mode: str = "assist
     if not conv:
         return fallback_mode
     return conv.get("mode") or fallback_mode
+
+
+def resolve_conversation_coding_root(conversation_id: str, fallback_root: str) -> str:
+    """Return the coding conversation's current root folder, or fallback_root if
+    unset/unknown. Unlike mode, this is NOT pinned: a coding /chat turn rewrites
+    it (latest-wins), so a chat can be repointed at a new folder."""
+    conv = get_conversation(conversation_id)
+    if not conv:
+        return fallback_root
+    return conv.get("coding_root") or fallback_root
 
 
 def get_conversation_title(conversation_id: str) -> str | None:
@@ -296,6 +314,16 @@ def update_conversation_mode(conversation_id: str, mode: str):
         conn.execute(
             "UPDATE conversations SET mode = ? WHERE id = ?",
             (mode, conversation_id)
+        )
+        conn.commit()
+
+
+def update_conversation_coding_root(conversation_id: str, coding_root: str):
+    """Record the folder a coding conversation is rooted at (latest-wins)."""
+    with get_db_connection() as conn:
+        conn.execute(
+            "UPDATE conversations SET coding_root = ? WHERE id = ?",
+            (coding_root, conversation_id)
         )
         conn.commit()
 

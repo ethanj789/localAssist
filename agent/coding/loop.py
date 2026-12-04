@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import AsyncGenerator
 
@@ -46,6 +47,7 @@ async def coding_tool_loop(
     ollama_tools: list[dict],
     model_override: str,
     ollama_thinking: bool,
+    root: Path = ROOT_DIR,
 ) -> AsyncGenerator[str, None]:
     """Run the coding agent until attempt_completion / ask_followup / cap, or a
     confirm-required tool (propose_edit / run_command) gates the turn.
@@ -77,7 +79,7 @@ async def coding_tool_loop(
     while True:
         trimmed_history = conversation_history[-MAX_HISTORY:]
         current_settings = get_model_setting("coding", "answer")
-        system = build_coding_system_prompt()
+        system = build_coding_system_prompt(root)
 
         yield _sse("model", json.dumps({"provider": "ollama", "model": CONFIG["model"]}))
 
@@ -291,7 +293,7 @@ async def coding_tool_loop(
 
             _t0 = time.perf_counter()
             try:
-                result = await run_coding_tool(name, args, mcp)
+                result = await run_coding_tool(name, args, mcp, root)
             except Exception as tool_exc:
                 log.error("coding tool_error | %s | %s", name, tool_exc, exc_info=True)
                 result = f"Tool '{name}' error: {tool_exc}"
@@ -324,13 +326,13 @@ async def coding_tool_loop(
                 # assistant gate does — small models emit bogus \` / \$ escapes.
                 gate_args = strip_invalid_json_escapes(_parse_args(gate_tc.function.arguments))
                 gen = _gate_edit(gate_tc, gate_args, conversation_id, conversation_history,
-                                 last_read_path, invalid_edit_retries, last_failed_edit_key)
+                                 last_read_path, invalid_edit_retries, last_failed_edit_key, root)
             else:  # run_command
                 # Do NOT escape-strip command args: a backslash in a shell
                 # command is meaningful (e.g. a Windows path), and stripping it
                 # would both corrupt the command and defeat path validation.
                 gate_args = _parse_args(gate_tc.function.arguments)
-                gen = _gate_command(gate_tc, gate_args, conversation_id, conversation_history)
+                gen = _gate_command(gate_tc, gate_args, conversation_id, conversation_history, root)
 
             async for ev in gen:
                 if isinstance(ev, dict) and "action" in ev:
@@ -381,8 +383,8 @@ def _label(name: str, args: dict) -> str:
 
 
 async def _gate_edit(gate_tc, gate_args, conversation_id, conversation_history,
-                     last_read_path, invalid_edit_retries, last_failed_edit_key):
-    """Gate a propose_edit (repo-rooted). Yields SSE strings, then a final
+                     last_read_path, invalid_edit_retries, last_failed_edit_key, root=ROOT_DIR):
+    """Gate a propose_edit (jailed to `root`). Yields SSE strings, then a final
     control dict: {"action":"continue"|"return", "retries":int, "key":tuple}."""
     if last_read_path and not gate_args.get("path"):
         gate_args["path"] = last_read_path
@@ -396,7 +398,7 @@ async def _gate_edit(gate_tc, gate_args, conversation_id, conversation_history,
     }
     yield _sse("edit_proposed", json.dumps({"tool": "propose_edit", **edit_inputs}))
 
-    preview = _resolve_preview(edit_inputs, root=ROOT_DIR)
+    preview = _resolve_preview(edit_inputs, root=root)
     retries = invalid_edit_retries
     key = last_failed_edit_key
 
@@ -442,7 +444,7 @@ async def _gate_edit(gate_tc, gate_args, conversation_id, conversation_history,
     yield {"action": "return", "retries": retries, "key": key}
 
 
-async def _gate_command(gate_tc, gate_args, conversation_id, conversation_history):
+async def _gate_command(gate_tc, gate_args, conversation_id, conversation_history, root=ROOT_DIR):
     """Gate a run_command. Yields SSE strings, then a final control dict.
     Validation failure -> auto-reject + continue; valid -> confirm_required +
     return (resume_after_confirmation executes on approve)."""
@@ -454,7 +456,7 @@ async def _gate_command(gate_tc, gate_args, conversation_id, conversation_histor
 
     yield _sse("command_proposed", json.dumps({"tool": "run_command", "command": cmd, "cwd": cwd}))
 
-    valid = validate_command(cmd, ROOT_DIR)
+    valid = validate_command(cmd, root)
     if not valid["ok"]:
         result_content = command_invalid_result(valid["error"])
         conversation_history.append({"role": "tool", "tool_call_id": gate_tc.id, "content": result_content})

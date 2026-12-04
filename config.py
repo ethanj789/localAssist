@@ -12,6 +12,48 @@ ROOT_DIR = Path(__file__).resolve().parent
 MODEL_SETTINGS_PATH = ROOT_DIR / "model_settings.json"
 
 
+# Directory names that must never appear anywhere in a coding root — credential
+# stores and VCS/venv internals the agent has no business being rooted inside.
+_CODING_ROOT_BLOCKED_PARTS = {
+    ".ssh", ".aws", ".gnupg", ".git", ".config",
+    "venv", ".venv", "env", "site-packages", "node_modules",
+}
+
+
+def resolve_coding_root(raw: str | None) -> Path:
+    """Validate a user-supplied coding root and return a safe absolute Path.
+
+    Falls back to ROOT_DIR (never raises) when the value is missing, not an
+    existing directory, or points somewhere unsafe: a drive/filesystem root, the
+    user's home directory itself, or any path containing a blocked component
+    (credential stores, VCS/venv internals). Catastrophic targets only — a
+    normal nested folder like C:\\ethan\\school is allowed."""
+    if not raw or not str(raw).strip():
+        return ROOT_DIR
+    try:
+        p = Path(str(raw).strip()).expanduser().resolve()
+    except Exception:
+        return ROOT_DIR
+
+    if not p.is_dir():
+        return ROOT_DIR
+    # Drive/filesystem root (C:\, D:\, /): whole-disk access.
+    if p == p.anchor and p.anchor:
+        return ROOT_DIR
+    if p.parent == p:
+        return ROOT_DIR
+    # The home directory itself (subfolders are fine).
+    try:
+        if p == Path.home().resolve():
+            return ROOT_DIR
+    except Exception:
+        pass
+    parts_lower = {part.lower() for part in p.parts}
+    if parts_lower & _CODING_ROOT_BLOCKED_PARTS:
+        return ROOT_DIR
+    return p
+
+
 def _load_model_settings() -> dict[str, dict[str, Any]]:
     defaults = {
         "default": {

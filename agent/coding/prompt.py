@@ -82,12 +82,12 @@ CODING_SYSTEM_PROMPT = (
 )
 
 
-def build_coding_system_prompt() -> str:
-    """Assemble the coding system prompt. Memory (user preferences) is appended
-    the same way the assistant prompt does, so stable user preferences still
-    apply in coding mode."""
+def build_coding_system_prompt(root=ROOT_DIR) -> str:
+    """Assemble the coding system prompt, rooted at `root`. Memory (user
+    preferences) is appended the same way the assistant prompt does, so stable
+    user preferences still apply in coding mode."""
     memory = load_memory()
-    system = CODING_SYSTEM_PROMPT.replace("{root}", str(ROOT_DIR))
+    system = CODING_SYSTEM_PROMPT.replace("{root}", str(root))
     if memory:
         system = system + "\n\n" + memory
     return system

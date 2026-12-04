@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory
+from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory, resolve_coding_root
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -246,6 +246,10 @@ class ChatRequest(BaseModel):
     # (Cline-style loop rooted at the repo). Pinned per conversation on the
     # first message, like provider.
     mode: str = "assistant"
+    # Coding-only: the folder the coding agent should be rooted at this turn.
+    # Validated server-side and persisted on the conversation (latest-wins).
+    # Ignored in assistant mode. Unset => repo root.
+    coding_root: str | None = None
     conversation_id: str | None = None
     ollama_thinking: bool = False
     # List of attachments the user added (images, PDFs, and future doc types —
@@ -501,10 +505,10 @@ def _pending_edit_payload(conversation_id: str) -> dict | None:
         "summary": edit_args.get("summary", ""),
     }
     # Jail the preview to the conversation's mode-coupled root (coding edits are
-    # rooted at the repo, assistant edits at aiWorkspace) so the reload preview
-    # matches what resume_after_confirmation will write.
+    # rooted at its stored coding_root, assistant edits at aiWorkspace) so the
+    # reload preview matches what resume_after_confirmation will write.
     conv_mode = db.resolve_conversation_mode(conversation_id, "assistant")
-    edit_root = ROOT_DIR if conv_mode == "coding" else None
+    edit_root = Path(db.resolve_conversation_coding_root(conversation_id, str(ROOT_DIR))) if conv_mode == "coding" else None
     preview = agent._resolve_preview(edit_inputs, root=edit_root)
     return {
         "toolCallId": pending["tool_call_id"],
@@ -633,9 +637,18 @@ async def chat(req: ChatRequest):
     # keeps the mode it was created with, regardless of what the request sends.
     effective_mode = db.resolve_conversation_mode(conv_id, req_mode)
 
+    # Coding root: validate the FE-sent folder and persist it (latest-wins) so
+    # this turn AND a later approve of a pending edit/command use the same root.
+    # Can't change between propose and approve — the 409 backstop blocks a new
+    # /chat while an edit is pending. Assistant mode ignores coding_root entirely.
+    coding_root = str(ROOT_DIR)
+    if effective_mode == "coding":
+        coding_root = str(resolve_coding_root(req.coding_root))
+        db.update_conversation_coding_root(conv_id, coding_root)
+
     # Normal chat flow
     return StreamingResponse(
-        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments, mode=effective_mode),
+        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments, mode=effective_mode, coding_root=coding_root),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

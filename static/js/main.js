@@ -387,6 +387,9 @@ function reflectMode(mode) {
     const label = document.getElementById('mode-chip-label');
     if (chip) chip.classList.toggle('active', m === 'coding');
     if (label) label.textContent = m === 'coding' ? 'Coding' : 'Assistant';
+    // The coding-root input only makes sense in coding mode.
+    const rootInput = document.getElementById('coding-root');
+    if (rootInput) rootInput.style.display = m === 'coding' ? '' : 'none';
 }
 
 /** Lock/unlock the mode chip (locked once a conversation has started). */
@@ -568,6 +571,11 @@ async function selectConversation(id) {
         const convMode = details.conversation?.mode || 'assistant';
         reflectMode(convMode);
         setModeLocked(true);
+
+        // Fill the coding-root input with this chat's stored folder so the user
+        // sees where it's pointed. Not locked — they can repoint it mid-chat.
+        const rootInput = document.getElementById('coding-root');
+        if (rootInput) rootInput.value = details.conversation?.coding_root || '';
 
         renderConversationHistory(details.messages, id);
 
@@ -837,6 +845,8 @@ function startNewChat(showNotification = true) {
     // Fresh chat: unlock mode switching and reset to Assistant.
     setModeLocked(false);
     reflectMode('assistant');
+    const rootInput = document.getElementById('coding-root');
+    if (rootInput) rootInput.value = '';
 
     // Only show the toast when this is a deliberate "New Chat" action, not the
     // click Event (the button handler passes the event as the first arg) and

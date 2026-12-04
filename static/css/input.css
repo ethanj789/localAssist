@@ -131,6 +131,11 @@
     transition: border-color 0.12s;
 }
 
+/* Inline toolbar variant (coding root): fixed width, not the full-row 100%. */
+.coding-root-input {
+    width: 200px;
+}
+
 .chip-custom-input::placeholder {
     color: var(--muted);
 }

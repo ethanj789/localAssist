@@ -17,7 +17,7 @@ from .loop import _run_tool_loop
 log = logging.getLogger(__name__)
 
 
-async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None, mode: str = "assistant") -> AsyncGenerator[str, None]:
+async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None, mode: str = "assistant", coding_root: str | None = None) -> AsyncGenerator[str, None]:
     # `attachments` is the whole attachment bucket from the request. Each item
     # is a `data:<mime>;base64,...` URL (or a {name, dataUrl} object) — images,
     # PDFs, and future doc types all flow here.
@@ -165,6 +165,7 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
                 ollama_tools,
                 model_override,
                 ollama_thinking,
+                root=Path(coding_root) if coding_root else ROOT_DIR,
             ):
                 yield chunk
         else:
@@ -248,15 +249,19 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
             pending_args = raw_args or {}
 
         # The conversation's pinned mode decides which loop we resume into and,
-        # for edits, which root the edit is jailed to (coding = repo root).
+        # for edits, which root the edit is jailed to. In coding mode the root is
+        # the conversation's stored coding_root (the folder the proposing turn
+        # was rooted at — unchanged since, because a pending action blocks new
+        # /chat turns). Assistant edits jail to aiWorkspace (root=None).
         conv_mode = db.resolve_conversation_mode(conversation_id, "assistant")
+        coding_root = Path(db.resolve_conversation_coding_root(conversation_id, str(ROOT_DIR)))
 
         if pending_name == "run_command":
             # ── Terminal command confirm (coding mode) ───────────────────────
             from .coding.gate import apply_command_decision
             command = (pending_args.get("command") or "").strip()
             cwd = pending_args.get("cwd") or ""
-            result_content = await apply_command_decision(command, cwd, decision, reason)
+            result_content = await apply_command_decision(command, cwd, decision, reason, root=coding_root)
             yield _sse("status", "command executed" if decision == "approve" else "command rejected")
             # Emit the result as its own block (not a pill) so it renders this
             # turn in document order — the output of the command the user just
@@ -279,8 +284,8 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
                 "content": edit_args.get("content", ""),
                 "summary": edit_args.get("summary", ""),
             }
-            # Coding edits are jailed to the repo root; assistant edits to aiWorkspace.
-            edit_root = ROOT_DIR if conv_mode == "coding" else None
+            # Coding edits are jailed to the conversation's coding root; assistant edits to aiWorkspace.
+            edit_root = coding_root if conv_mode == "coding" else None
 
             if decision == "approve":
                 preview = _resolve_preview(edit_inputs, root=edit_root)
@@ -339,6 +344,7 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
                 ollama_tools,
                 "default",
                 False,
+                root=coding_root,
             ):
                 yield chunk
         else:
