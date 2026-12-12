@@ -686,6 +686,33 @@ export function renderMath(el) {
     }
 }
 
+// Streaming renders are coalesced to one per frame; tokens can arrive faster
+// than 60/s and each render rebuilds the whole element.
+const pendingMd = new Map();
+let pendingMdFrame = 0;
+
+export function renderMarkdownStreaming(el, text, after) {
+    pendingMd.set(el, { text, after });
+    if (!pendingMdFrame) pendingMdFrame = requestAnimationFrame(flushStreamingMarkdown);
+}
+
+export function flushStreamingMarkdown() {
+    if (pendingMdFrame) {
+        cancelAnimationFrame(pendingMdFrame);
+        pendingMdFrame = 0;
+    }
+    const batch = [...pendingMd];
+    pendingMd.clear();
+    for (const [el, { text, after }] of batch) {
+        renderMarkdown(el, text);
+        if (after) after();
+    }
+}
+
+export function cancelStreamingMarkdown(el) {
+    pendingMd.delete(el);
+}
+
 export function renderMarkdown(mdDiv, text) {
     mdDiv.innerHTML = marked.parse(text);
 
@@ -715,6 +742,10 @@ export function renderMarkdown(mdDiv, text) {
     });
 }
 
+export function setThinkingLabel(summary, label) {
+    summary.innerHTML = `<span class="think-ico">\u{1F4AD}</span> ${label}`;
+}
+
 /**
  * Create a NEW thinking block appended to the .msg-flow container.
  * Each time thinking resumes after a tool call, a new block is created
@@ -729,7 +760,7 @@ export function createThinkingBlock(flowContainer) {
 
     const summary = document.createElement('summary');
     summary.className = 'thinking-summary';
-    summary.textContent = '💭 thinking…';
+    setThinkingLabel(summary, 'thinking\u2026');
     details.appendChild(summary);
 
     const content = document.createElement('div');

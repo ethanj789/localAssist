@@ -250,6 +250,8 @@ class ChatRequest(BaseModel):
     # Validated server-side and persisted on the conversation (latest-wins).
     # Ignored in assistant mode. Unset => repo root.
     coding_root: str | None = None
+    # Provider the UI shows for a NEW chat; pinned at creation. Ignored for existing chats.
+    provider: str | None = None
     conversation_id: str | None = None
     ollama_thinking: bool = False
     # List of attachments the user added (images, PDFs, and future doc types —
@@ -600,7 +602,7 @@ async def get_dashboard(city: str = "", news: str = "general"):
 
 @app.post("/chat")
 async def chat(req: ChatRequest):
-    current_provider = llm_provider.get_effective_provider(CONFIG)
+    current_provider = llm_provider.get_effective_provider(CONFIG, req.provider)
     req_mode = req.mode if req.mode in ("assistant", "coding") else "assistant"
     conv_id = req.conversation_id
     if not conv_id:

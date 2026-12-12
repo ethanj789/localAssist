@@ -15,6 +15,8 @@ export const THEMES = {
     aurora: { '--bg': '#2f343a', '--surface': '#3c414f', '--border': '#5c5c5c', '--text': '#f8f8f8', '--muted': '#8c8c8c', '--accent': '#4caf50', '--accent2': '#03a9f4', '--warn': '#ff9800', '--ok': '#4caf50', '--sans': "'Plus Jakarta Sans', sans-serif" }
 };
 
+export const NEW_THEMES = { dark: 'Dark', light: 'Light', paper: 'Paper', pink: 'Pink' };
+
 export const FONTS = {
     dm: "'DM Sans', sans-serif",
     inter: "'Inter', sans-serif",

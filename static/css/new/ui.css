@@ -1,0 +1,712 @@
+/* New UI: every rule is scoped to html[data-ui="new"]. Legacy styles are untouched. */
+
+html[data-ui="new"] body {
+    grid-template-rows: minmax(0, 1fr) 22px;
+}
+
+/* ── Flat surfaces: one radius, no glow/blur/lift ── */
+html[data-ui="new"] .btn-new-chat-icon,
+html[data-ui="new"] .conversation-item,
+html[data-ui="new"] .conversation-btn,
+html[data-ui="new"] .conversation-title-input,
+html[data-ui="new"] .config-row input,
+html[data-ui="new"] .config-row select,
+html[data-ui="new"] .config-row textarea,
+html[data-ui="new"] .theme-select,
+html[data-ui="new"] .btn,
+html[data-ui="new"] .search-pill,
+html[data-ui="new"] .pills-toggle,
+html[data-ui="new"] .edit-pill,
+html[data-ui="new"] .tool-result-pill,
+html[data-ui="new"] .chip-trigger,
+html[data-ui="new"] .chip-toggle,
+html[data-ui="new"] .chip-dropdown,
+html[data-ui="new"] .chip-custom-input,
+html[data-ui="new"] #user-input,
+html[data-ui="new"] #send-btn,
+html[data-ui="new"] #stop-btn,
+html[data-ui="new"] .voice-btn-compact,
+html[data-ui="new"] .image-chip,
+html[data-ui="new"] .file-chip,
+html[data-ui="new"] .quote-chip,
+html[data-ui="new"] .msg-image,
+html[data-ui="new"] .msg-file-chip,
+html[data-ui="new"] .link-card,
+html[data-ui="new"] .action-button,
+html[data-ui="new"] .completion-block,
+html[data-ui="new"] .command-result-block,
+html[data-ui="new"] .md-content table,
+html[data-ui="new"] .md-content pre,
+html[data-ui="new"] .edit-panel,
+html[data-ui="new"] .edit-error,
+html[data-ui="new"] .edit-reject-reason,
+html[data-ui="new"] .btn-reject-edit,
+html[data-ui="new"] .badge.action-badge,
+html[data-ui="new"] .edit-card-diff,
+html[data-ui="new"] .modal-content,
+html[data-ui="new"] .mcp-reload-btn,
+html[data-ui="new"] .mcp-server,
+html[data-ui="new"] .mcp-badge,
+html[data-ui="new"] .mcp-icon-btn,
+html[data-ui="new"] .mcp-tab,
+html[data-ui="new"] .mcp-input,
+html[data-ui="new"] .mcp-preview,
+html[data-ui="new"] .mcp-note,
+html[data-ui="new"] .memory-add-input,
+html[data-ui="new"] .memory-add-form .chip-trigger,
+html[data-ui="new"] .btn-add-slot,
+html[data-ui="new"] .memory-slot,
+html[data-ui="new"] .btn-delete-slot,
+html[data-ui="new"] .subagent-card,
+html[data-ui="new"] .subagent-digest,
+html[data-ui="new"] .skills-dropdown,
+html[data-ui="new"] .skill-progress,
+html[data-ui="new"] .plan-tracker,
+html[data-ui="new"] .dash-news-item,
+html[data-ui="new"] .toast {
+    border-radius: var(--r);
+}
+
+html[data-ui="new"] .chip-dropdown,
+html[data-ui="new"] .chip-select-down .chip-dropdown,
+html[data-ui="new"] .skills-dropdown,
+html[data-ui="new"] .edit-panel,
+html[data-ui="new"] .modal-content,
+html[data-ui="new"] .drawer-panel,
+html[data-ui="new"] .memory-slot:hover,
+html[data-ui="new"] .action-button,
+html[data-ui="new"] .image-lightbox-img {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    backdrop-filter: none;
+}
+
+html[data-ui="new"] .modal,
+html[data-ui="new"] .drawer-backdrop,
+html[data-ui="new"] .sidebar-overlay {
+    backdrop-filter: none;
+}
+
+html[data-ui="new"] .drawer-backdrop {
+    background: rgba(0, 0, 0, 0.35);
+}
+
+html[data-ui="new"] .action-button:hover {
+    transform: none;
+}
+
+/* ── Sidebar ── */
+html[data-ui="new"] aside {
+    padding: 0;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+html[data-ui="new"] .sidebar-top {
+    padding: 8px 12px;
+    margin-bottom: 4px;
+}
+
+html[data-ui="new"] .logo {
+    font-size: 13px;
+    letter-spacing: 0;
+}
+
+html[data-ui="new"] .btn-new-chat-icon {
+    width: 24px;
+    height: 24px;
+}
+
+html[data-ui="new"] .btn-new-chat-icon:hover {
+    transform: none;
+}
+
+html[data-ui="new"] .conversations-section {
+    padding: 0 6px;
+}
+
+html[data-ui="new"] .conversation-list {
+    gap: 1px;
+}
+
+html[data-ui="new"] .conversation-item {
+    padding: 4px 8px;
+}
+
+html[data-ui="new"] .conversation-item:hover {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+html[data-ui="new"] .conversation-item.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+html[data-ui="new"] .conversation-btn:hover {
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+html[data-ui="new"] .settings-accordion {
+    margin-top: 6px;
+    padding: 4px 12px;
+    gap: 4px;
+}
+
+html[data-ui="new"] .settings-toggle-btn {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    text-transform: lowercase;
+    padding: 2px 0;
+}
+
+html[data-ui="new"] .settings-toggle-btn .toggle-icon {
+    display: none;
+}
+
+html[data-ui="new"] .settings-toggle-btn .arrow-icon {
+    color: var(--muted);
+    transition: none;
+}
+
+html[data-ui="new"] .settings-content {
+    border-left: 1px solid var(--border);
+    padding-left: 10px;
+}
+
+html[data-ui="new"] .section-label {
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: lowercase;
+    color: var(--accent);
+}
+
+html[data-ui="new"] .config-row label {
+    font-family: var(--mono);
+    font-size: 11px;
+}
+
+html[data-ui="new"] .font-select-wrap,
+html[data-ui="new"] #font-row {
+    display: none;
+}
+
+html[data-ui="new"] .btn-reindex:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* ── Top bar (tabs replace the floating buttons) ── */
+.topbar {
+    display: contents;
+}
+
+html[data-ui="new"] .topbar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: stretch;
+    height: 32px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+html[data-ui="new"] .topbar .top-left-apps {
+    position: static;
+    display: flex;
+    gap: 0;
+}
+
+html[data-ui="new"] .topbar .memory-btn,
+html[data-ui="new"] .topbar .app-btn {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 0 14px;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    transform: none;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 400;
+    text-transform: lowercase;
+    transition: none;
+}
+
+html[data-ui="new"] .topbar .memory-btn:hover,
+html[data-ui="new"] .topbar .app-btn:hover {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+    color: var(--text);
+    transform: none;
+    box-shadow: none;
+}
+
+html[data-ui="new"] .topbar .icon {
+    display: none;
+}
+
+/* Notes opens a separate page, so it sits apart from the drawer tabs. */
+html[data-ui="new"] .topbar .memory-btn { order: 1; }
+html[data-ui="new"] .topbar .subagent-btn { order: 2; }
+html[data-ui="new"] .topbar .top-left-apps {
+    order: 3;
+    margin-left: auto;
+}
+
+html[data-ui="new"] .topbar .app-btn {
+    border-right: 0;
+    border-left: 1px solid var(--border);
+}
+
+html[data-ui="new"] .topbar .app-btn .label::after {
+    content: ' \2197';
+    color: var(--muted);
+}
+
+html[data-ui="new"] body:has(#memory-modal.open) #memory-btn,
+html[data-ui="new"] body:has(#subagent-panel.open) #subagent-btn {
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+html[data-ui="new"] .topbar .label {
+    display: inline;
+}
+
+html[data-ui="new"] .topbar .subagent-btn.running {
+    color: var(--accent);
+}
+
+html[data-ui="new"] .subagent-badge {
+    border-radius: var(--r);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-family: var(--mono);
+    font-weight: 500;
+}
+
+/* ── Status bar ── */
+#statusbar {
+    display: none;
+}
+
+html[data-ui="new"] #statusbar {
+    display: flex;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-items: center;
+    gap: 16px;
+    padding: 0 10px;
+    background: var(--bar-bg);
+    color: var(--bar-fg);
+    font-family: var(--mono);
+    font-size: 11px;
+    overflow: hidden;
+}
+
+html[data-ui="new"] #statusbar .status-dot {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    color: inherit;
+    font-size: 11px;
+}
+
+html[data-ui="new"] #statusbar #embedding-status span {
+    color: inherit !important;
+}
+
+html[data-ui="new"] #statusbar .dot {
+    width: 7px;
+    height: 7px;
+    background: transparent;
+    border: 1px solid currentColor;
+    box-shadow: none;
+}
+
+html[data-ui="new"] #statusbar .dot.green,
+html[data-ui="new"] #statusbar .dot.orange {
+    background: currentColor;
+    box-shadow: none;
+}
+
+/* ── Messages (left/right layout kept) ── */
+html[data-ui="new"] #messages {
+    gap: 18px;
+    padding: 20px 28px;
+}
+
+html[data-ui="new"] .msg {
+    animation: none;
+}
+
+html[data-ui="new"] .msg-role {
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: lowercase;
+}
+
+html[data-ui="new"] .msg-body,
+html[data-ui="new"] .msg-body *:not(code):not(pre):not(pre *) {
+    font-size: 14px;
+    line-height: 1.6;
+    letter-spacing: 0;
+}
+
+html[data-ui="new"] .msg.user .msg-body {
+    background: var(--user-bg);
+    border-color: var(--user-border);
+    color: var(--user-text);
+    border-radius: var(--r);
+    padding: 8px 12px;
+}
+
+html[data-ui="new"] .msg.user .msg-role {
+    color: var(--accent);
+}
+
+/* ── Pills ── */
+html[data-ui="new"] .search-pill,
+html[data-ui="new"] .pills-toggle,
+html[data-ui="new"] .edit-pill,
+html[data-ui="new"] .tool-result-pill {
+    font-size: 11px;
+}
+
+html[data-ui="new"] .search-pill {
+    padding: 2px 8px;
+}
+
+html[data-ui="new"] .search-pill.active {
+    animation: none;
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+html[data-ui="new"] .search-pill.done {
+    border-color: var(--border);
+    color: var(--muted);
+    opacity: 1;
+}
+
+html[data-ui="new"] .search-pill.edit-result-applied {
+    border-color: var(--ok);
+    color: var(--ok);
+    background: transparent;
+}
+
+html[data-ui="new"] .edit-pill {
+    border-color: var(--border);
+}
+
+html[data-ui="new"] .edit-pill-action {
+    letter-spacing: 0;
+    text-transform: lowercase;
+}
+
+html[data-ui="new"] .edit-reject-pill {
+    border-color: var(--warn);
+    background: transparent;
+}
+
+html[data-ui="new"] .tool-result-pill {
+    opacity: 1;
+}
+
+/* ── Thoughts: a line with an expand arrow ── */
+html[data-ui="new"] .thinking-block {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+html[data-ui="new"] .thinking-summary {
+    padding: 2px 0;
+    font-size: 11px;
+    letter-spacing: 0;
+    gap: 8px;
+}
+
+html[data-ui="new"] .thinking-summary .think-ico {
+    display: none;
+}
+
+html[data-ui="new"] .thinking-summary::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+}
+
+html[data-ui="new"] .thinking-summary:hover {
+    color: var(--text);
+}
+
+html[data-ui="new"] .thinking-block[open] .thinking-summary {
+    color: var(--text);
+    border-bottom: 0;
+}
+
+html[data-ui="new"] .thinking-content {
+    margin: 4px 0 6px 3px;
+    padding: 2px 0 2px 12px;
+    border-left: 1px solid var(--border);
+    font-size: 12px;
+}
+
+/* ── Markdown, cards ── */
+html[data-ui="new"] .md-content code {
+    border-radius: 2px;
+}
+
+html[data-ui="new"] .md-content th {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+html[data-ui="new"] .md-content tr:nth-child(even),
+html[data-ui="new"] .md-content tr:hover td {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+html[data-ui="new"] .link-card:hover,
+html[data-ui="new"] .action-button:hover {
+    background: color-mix(in srgb, var(--text) 6%, var(--surface));
+}
+
+html[data-ui="new"] .action-button {
+    box-shadow: none;
+}
+
+html[data-ui="new"] .completion-block {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+html[data-ui="new"] .completion-block.followup-block {
+    background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+html[data-ui="new"] .msg-quote {
+    border-radius: 0 var(--r) var(--r) 0;
+}
+
+/* ── Input ── */
+html[data-ui="new"] .input-area {
+    padding: 8px 16px 12px;
+}
+
+html[data-ui="new"] .input-toolbar {
+    margin-bottom: 6px;
+}
+
+html[data-ui="new"] .chip-trigger,
+html[data-ui="new"] .chip-toggle {
+    padding: 2px 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+html[data-ui="new"] .chip-icon,
+html[data-ui="new"] .chip-opt-icon {
+    display: none;
+}
+
+html[data-ui="new"] .chip-trigger:hover {
+    border-color: var(--accent);
+    background: transparent;
+}
+
+html[data-ui="new"] .chip-toggle.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+html[data-ui="new"] .chip-option {
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+}
+
+html[data-ui="new"] .chip-option:hover {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+html[data-ui="new"] .chip-custom-input {
+    background: var(--bg);
+    font-family: var(--mono);
+}
+
+html[data-ui="new"] #user-input {
+    font-size: 14px;
+    line-height: 1.5;
+    padding: 9px 12px;
+    min-height: 40px;
+}
+
+html[data-ui="new"] #user-input:focus {
+    box-shadow: none;
+}
+
+html[data-ui="new"] #send-btn,
+html[data-ui="new"] #stop-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+}
+
+html[data-ui="new"] #send-btn {
+    color: var(--on-accent);
+}
+
+html[data-ui="new"] #send-btn:not(:disabled):hover,
+html[data-ui="new"] #stop-btn:hover {
+    transform: none;
+    box-shadow: none;
+    filter: brightness(1.1);
+}
+
+html[data-ui="new"] .voice-btn-compact {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+}
+
+html[data-ui="new"] .voice-btn-compact:hover {
+    background: transparent;
+}
+
+html[data-ui="new"] .voice-btn-compact.recording {
+    animation: none;
+}
+
+/* ── Drawers and dialogs ── */
+html[data-ui="new"] .drawer-head {
+    padding: 6px 12px;
+}
+
+html[data-ui="new"] .drawer-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: lowercase;
+}
+
+html[data-ui="new"] .drawer-close {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r);
+    background: transparent;
+}
+
+html[data-ui="new"] .drawer-close:hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+    transform: none;
+}
+
+html[data-ui="new"] .subagent-card.running {
+    border-color: var(--accent);
+}
+
+html[data-ui="new"] .edit-header h2 {
+    letter-spacing: 0;
+    text-transform: lowercase;
+}
+
+/* ── Polish ── */
+html[data-ui="new"] ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+html[data-ui="new"] :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+
+html[data-ui="new"] button,
+html[data-ui="new"] .conversation-item,
+html[data-ui="new"] .chip-option {
+    transition: background-color 0.1s, color 0.1s, border-color 0.1s;
+}
+
+html[data-ui="new"] #messages,
+html[data-ui="new"] aside,
+html[data-ui="new"] .conversation-list,
+html[data-ui="new"] .drawer-panel {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+html[data-ui="new"] .msg-flow {
+    gap: 6px;
+}
+
+html[data-ui="new"] .msg.assistant .msg-role {
+    color: var(--accent);
+}
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    html[data-ui="new"] body {
+        grid-template-rows: none;
+    }
+
+    html[data-ui="new"] main {
+        height: calc(100dvh - 22px);
+        padding-top: 0;
+    }
+
+    html[data-ui="new"] #statusbar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 22px;
+        z-index: 1002;
+    }
+
+    html[data-ui="new"] .menu-toggle {
+        top: 4px;
+        left: 6px;
+        width: 32px;
+        height: 32px;
+        border-radius: var(--r);
+        box-shadow: none;
+        font-size: 18px;
+    }
+
+    html[data-ui="new"] .topbar {
+        height: 40px;
+        padding-left: 44px;
+    }
+
+    html[data-ui="new"] .topbar .memory-btn,
+    html[data-ui="new"] .topbar .app-btn {
+        width: auto;
+        padding: 0 12px;
+    }
+
+    html[data-ui="new"] aside {
+        bottom: 22px;
+        box-shadow: none;
+    }
+
+    html[data-ui="new"] aside .sidebar-top {
+        padding-left: 48px;
+    }
+
+    html[data-ui="new"] #messages {
+        padding: 14px 12px;
+    }
+}

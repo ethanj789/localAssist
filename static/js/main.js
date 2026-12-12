@@ -20,7 +20,7 @@ import { initEditPanel, loadPendingEdit, clearPendingEdit, maybeAutoApprovePendi
 import { initCommandPanel, loadPendingCommand, clearPendingCommand } from './ui/commandPanel.js';
 import { initSubagentPanel, loadSubagentRuns } from './ui/subagentPanel.js';
 import { initDrawers } from './ui/drawer.js';
-import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderMarkdown, renderMath, appendEditPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from './ui/chatRenderer.js';
+import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderMarkdown, renderMath, appendEditPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock, setThinkingLabel } from './ui/chatRenderer.js';
 import { initSkillsAutocomplete, loadSkills, isDropdownVisible } from './ui/skillsAutocomplete.js';
 import { initAttachments } from './ui/attachments.js';
 import { initQuotes } from './ui/quotes.js';
@@ -85,9 +85,6 @@ function initAutoScroll() {
     const threshold = 30;
     let stick = true;
     let frame = 0;
-    // Set around our own pin writes so the resulting scroll event doesn't get
-    // mistaken for a user scroll and release the stick.
-    let programmatic = false;
 
     const atBottom = () =>
         msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight <= threshold;
@@ -97,16 +94,21 @@ function initAutoScroll() {
         frame = requestAnimationFrame(() => {
             frame = 0;
             if (!stick) return;
-            const target = msgs.scrollHeight - msgs.clientHeight;
-            if (msgs.scrollTop === target) return; // already there; no scroll event would fire
-            programmatic = true;
-            msgs.scrollTop = target;
+            msgs.scrollTop = msgs.scrollHeight - msgs.clientHeight;
         });
     };
 
+    // Only user input releases the stick, so our own writes can't. Reaching the
+    // bottom again re-engages it.
+    const release = () => { stick = false; };
+    msgs.addEventListener('wheel', e => { if (e.deltaY < 0) release(); }, { passive: true });
+    msgs.addEventListener('touchmove', release, { passive: true });
+    msgs.addEventListener('pointerdown', e => { if (e.target === msgs) release(); });
+    msgs.addEventListener('keydown', e => {
+        if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) release();
+    });
     msgs.addEventListener('scroll', () => {
-        if (programmatic) { programmatic = false; return; }
-        stick = atBottom();
+        if (atBottom()) stick = true;
     }, { passive: true });
 
     const observer = new MutationObserver(pin);
@@ -682,7 +684,7 @@ function renderConversationHistory(messages, conversationId) {
 
                 const summary = document.createElement('summary');
                 summary.className = 'thinking-summary';
-                summary.textContent = '💭 thoughts';
+                setThinkingLabel(summary, 'thoughts');
                 details.appendChild(summary);
 
                 const content = document.createElement('div');

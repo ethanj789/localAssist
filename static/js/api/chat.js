@@ -1,6 +1,6 @@
 import { API } from '../constants.js';
 import { escHtml, setStatus, showToast, scrollToBottom } from '../utils/dom.js';
-import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, appendOllamaStats, renderMath, upgradeFileChipLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from '../ui/chatRenderer.js';
+import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, setThinkingLabel, renderMarkdownStreaming, flushStreamingMarkdown, cancelStreamingMarkdown, appendOllamaStats, renderMath, upgradeFileChipLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from '../ui/chatRenderer.js';
 import { handleConfirmRequired, hasPendingEdit } from '../ui/editPanel.js';
 import { handleCommandConfirm } from '../ui/commandPanel.js';
 import { handleSubagentEvent, resetSubagentBatch } from '../ui/subagentPanel.js';
@@ -149,6 +149,7 @@ export async function sendMessage(customText = null) {
                 attachments: outgoing,
                 mode: agentMode,
                 coding_root: codingRoot,
+                provider: document.getElementById('cfg-use-cloud')?.checked ? 'openrouter' : 'ollama',
             }),
             signal,
         });
@@ -335,7 +336,7 @@ function interruptThinking(state) {
     if (state.thinkingBlock && state.thinkingBlock.open) {
         state.thinkingBlock.open = false;
         const summary = state.thinkingBlock.querySelector('.thinking-summary');
-        if (summary) summary.textContent = '💭 thoughts';
+        if (summary) setThinkingLabel(summary, 'thoughts');
     }
     if (state.thinkingBlock) state._thinkingInterrupted = true;
     // Sequential mode: end the current text run so the next token starts a new
@@ -407,7 +408,7 @@ export function handleStreamEvent(event, data, state) {
             flow.querySelectorAll('.thinking-block').forEach(block => {
                 block.open = false;
                 const summary = block.querySelector('.thinking-summary');
-                if (summary) summary.textContent = '💭 thoughts';
+                if (summary) setThinkingLabel(summary, 'thoughts');
             });
         }
         if (state.sequential) {
@@ -415,10 +416,10 @@ export function handleStreamEvent(event, data, state) {
             // an action just interrupted), rendered in arrival order.
             const block = currentTextBlock(state, aDiv);
             block._raw += data;
-            renderMarkdown(block, block._raw);
+            renderMarkdownStreaming(block, block._raw);
         } else {
             state.fullText += data;
-            renderMarkdown(mdDiv, state.fullText);
+            renderMarkdownStreaming(mdDiv, state.fullText);
         }
     }
 
@@ -434,6 +435,7 @@ export function handleStreamEvent(event, data, state) {
             state._textInterrupted = true;
         } else {
             state.fullText = '';
+            cancelStreamingMarkdown(mdDiv);
             mdDiv.innerHTML = '';
         }
         // Reset so thinking blocks collapse properly when real content arrives later
@@ -454,9 +456,7 @@ export function handleStreamEvent(event, data, state) {
         }
         const contentEl = state.thinkingBlock.contentEl;
         contentEl._raw = (contentEl._raw || '') + data;
-        renderMarkdown(contentEl, contentEl._raw);
-        // Keep the thinking block scrolled to bottom while streaming
-        contentEl.scrollTop = contentEl.scrollHeight;
+        renderMarkdownStreaming(contentEl, contentEl._raw, () => { contentEl.scrollTop = contentEl.scrollHeight; });
     }
 
     if (event === 'ollama_stats') {
@@ -682,6 +682,7 @@ export function handleStreamEvent(event, data, state) {
     }
 
     if (event === 'done') {
+        flushStreamingMarkdown();
         const info = JSON.parse(data);
         if (state.cursor && state.cursor.parentNode) state.cursor.remove();
         const aBody = aDiv.querySelector('.msg-body');

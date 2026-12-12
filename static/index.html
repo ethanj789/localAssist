@@ -5,6 +5,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>my little agent</title>
+  <script>
+    try {
+      document.documentElement.dataset.ui = localStorage.getItem('ui') || 'new';
+      document.documentElement.dataset.theme = localStorage.getItem('themeNew') || 'dark';
+    } catch (e) {
+      document.documentElement.dataset.ui = 'new';
+      document.documentElement.dataset.theme = 'dark';
+    }
+  </script>
   <link rel="stylesheet" href="/static/css/fonts.css">
   <link rel="stylesheet" href="/static/css/variables.css">
   <link rel="stylesheet" href="/static/css/base.css">
@@ -21,6 +30,8 @@
   <link rel="stylesheet" href="/static/css/dashboard.css">
   <link rel="stylesheet" href="/static/css/mcp.css">
   <link rel="stylesheet" href="/static/css/mobile.css">
+  <link rel="stylesheet" href="/static/css/new/tokens.css">
+  <link rel="stylesheet" href="/static/css/new/ui.css">
 </head>
 
 <body>
@@ -93,6 +104,15 @@
           <div class="section-label">Appearance</div>
           <div class="config-group">
             <div class="config-row">
+              <label>interface</label>
+              <div class="theme-select-wrap">
+                <select id="ui-select" class="theme-select">
+                  <option value="new">New</option>
+                  <option value="legacy">Legacy</option>
+                </select>
+              </div>
+            </div>
+            <div class="config-row">
               <label>theme</label>
               <div class="theme-select-wrap">
                 <select id="theme-select" class="theme-select">
@@ -111,7 +131,7 @@
                 </select>
               </div>
             </div>
-            <div class="config-row">
+            <div class="config-row" id="font-row">
               <label>font</label>
               <div class="font-select-wrap">
                 <select id="font-select" class="font-select">
@@ -149,6 +169,7 @@
 
   <main>
     <button class="menu-toggle">☰</button>
+    <div class="topbar">
     <div class="top-left-apps">
       <a href="/tools/notes/" target="_blank" class="app-btn" title="Open Notes App">
         <span class="icon">📝</span>
@@ -164,6 +185,7 @@
       <span class="label">Subagents</span>
       <span id="subagent-badge" class="subagent-badge" hidden>0</span>
     </button>
+    </div>
     <div id="messages"></div>
 
     <div id="edit-panel" class="edit-panel">
@@ -302,6 +324,8 @@
     </div>
 
   </main>
+
+  <footer id="statusbar"></footer>
 
   <div class="toast" id="toast"></div>
 
