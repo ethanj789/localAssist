@@ -67,17 +67,14 @@ function renderServers(servers) {
         return `
             <div class="mcp-server" data-name="${name}" data-enabled="${srv.enabled ? '1' : '0'}">
                 <div class="mcp-server-head">
-                    <span class="mcp-status-dot ${st.cls}" title="${st.label}">${st.dot}</span>
+                    <span class="mcp-status-dot ${st.cls}" title="${st.label}"></span>
                     <span class="mcp-server-name">${name}</span>
-                    <span class="mcp-badge transport">${escapeHtml(srv.transport)}</span>
-                    ${toolCount ? `<span class="mcp-badge tools">${toolCount}</span>` : ''}
                     <span class="mcp-server-actions">
-                        <button class="mcp-icon-btn mcp-toggle" title="${srv.enabled ? 'disable' : 'enable'}">
-                            ${srv.enabled ? 'on' : 'off'}
-                        </button>
-                        <button class="mcp-icon-btn mcp-delete" title="delete server">✕</button>
+                        <button class="mcp-switch mcp-toggle" role="switch" aria-checked="${srv.enabled}" title="${srv.enabled ? 'disable' : 'enable'}"></button>
+                        <button class="mcp-delete" title="delete server" aria-label="delete server">✕</button>
                     </span>
                 </div>
+                <div class="mcp-server-meta">${escapeHtml(srv.transport)}${toolCount ? ` · ${toolCount}` : ''}</div>
                 ${target ? `<div class="mcp-server-target" title="${target}">${target}</div>` : ''}
                 ${err}
             </div>`;

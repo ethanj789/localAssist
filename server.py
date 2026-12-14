@@ -356,7 +356,7 @@ async def add_mcp_server(server: McpServerIn):
         mcp_config.add_server(server.name, block, overwrite=server.overwrite)
     except mcp_config.ConfigWriteError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    await mcp.refresh()
+    await mcp.sync()
     return {"status": "ok", "servers": mcp.external_status()}
 
 
@@ -368,19 +368,19 @@ async def delete_mcp_server(name: str):
         mcp_config.remove_server(name)
     except mcp_config.ConfigWriteError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    await mcp.refresh()
+    await mcp.sync()
     return {"status": "ok", "servers": mcp.external_status()}
 
 
 @app.post("/mcp/servers/toggle")
 async def toggle_mcp_server(body: McpToggleIn):
-    """Enable/disable a server (sidecar only — config untouched), then reload so
-    a disabled server drops its tools and an enabled one connects."""
+    """Enable/disable a server (sidecar only — config untouched), then sync so
+    only that server connects or disconnects."""
     try:
         mcp_config.set_enabled(body.name, body.enabled)
     except mcp_config.ConfigWriteError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    await mcp.refresh()
+    await mcp.sync()
     return {"status": "ok", "servers": mcp.external_status()}
 
 

@@ -67,15 +67,15 @@
       <div class="settings-content" id="mcp-content" style="display: none;">
         <div class="settings-group">
           <div class="config-group" style="gap: 6px;">
-            <div class="mcp-toolbar">
-              <button class="mcp-reload-btn" id="btn-mcp-reload" title="Re-read config and reconnect servers">
-                <span class="mcp-reload-icon">⟳</span> reload
-              </button>
-            </div>
             <div id="mcp-server-list" class="mcp-server-list">
               <div class="mcp-empty">loading…</div>
             </div>
-            <button class="btn btn-reindex" id="btn-mcp-add">+ add server</button>
+            <div class="mcp-footer">
+              <button class="btn btn-reindex mcp-add-btn" id="btn-mcp-add">+ add server</button>
+              <button class="mcp-reload-btn" id="btn-mcp-reload" title="Re-read config and reconnect servers" aria-label="Reload servers">
+                <span class="mcp-reload-icon">⟳</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

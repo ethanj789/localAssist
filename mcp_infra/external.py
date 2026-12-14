@@ -10,7 +10,8 @@ narrow async surface the agent already uses against the local client:
 
 Plus lifecycle:
 
-    refresh()   # re-read config, (re)connect enabled servers, drop the rest
+    refresh()   # full rebuild: reconnect every enabled server
+    sync()      # incremental: connect/disconnect only what changed
     aclose()    # tear everything down
 
 Design notes:
@@ -19,10 +20,8 @@ Design notes:
     local tool, and the aggregator can route by that prefix.
   - Sessions are long-lived async contexts bound to the app event loop; the
     group is held in an AsyncExitStack opened once and closed at shutdown. We
-    rebuild the whole group on `refresh()` (simplest correct approach — the KV
-    reset on tool-list change is accepted project-wide) rather than surgically
-    diffing sessions, since a full teardown/rebuild is robust and refresh is a
-    rare, explicit action (startup + /mcp/reload), never per request.
+    rebuild the whole group on `refresh()` (startup + /mcp/reload). Add, delete
+    and toggle use `sync()`, which only touches the servers that changed.
   - Per-server connection failures are isolated: one bad server logs, records
     its error to the sidecar, and does not stop the others.
   - Results from the SDK (`types.CallToolResult`) are flattened to the same
@@ -32,6 +31,7 @@ import logging
 import os
 import shutil
 import sys
+from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
 
@@ -120,6 +120,12 @@ class ExternalMCP:
         # name (prefixed, e.g. "time__get_current_time") -> tool dict
         self._tools: dict[str, dict] = {}
         self._current_connect_name: str | None = None
+        self._sessions: dict[str, object] = {}
+        self._fingerprints: dict[str, dict] = {}
+        self._failed: dict[str, dict] = {}
+        self._sessions: dict[str, object] = {}
+        self._fingerprints: dict[str, dict] = {}
+        self._failed: dict[str, dict] = {}
 
     # ── lifecycle ──────────────────────────────────────────────────────────
 
@@ -137,60 +143,91 @@ class ExternalMCP:
                 await self._group.__aexit__(None, None, None)
             except Exception as exc:  # pragma: no cover - best-effort teardown
                 log.warning("external mcp teardown error: %s", exc)
-        self._stack = None
         self._group = None
         self._tools = {}
+        self._sessions = {}
+        self._fingerprints = {}
+        self._failed = {}
 
-    # ── refresh (startup + /mcp/reload share this) ───────────────────────────
+    # ── refresh / sync ───────────────────────────────────────────────────────
 
     async def refresh(self) -> None:
-        """Re-read config and rebuild the session group from scratch. Isolates
-        per-server failures and records status to the sidecar."""
-        # Tear down any existing group first so we never leak sessions/processes
-        # across a reload.
+        """Full rebuild: drop every session and reconnect all enabled servers.
+        Used at startup and by the explicit reload button."""
         await self._teardown_group()
+        await self.sync()
 
-        records = mcp_config.load_enabled_servers()
+    async def sync(self) -> None:
+        """Make live sessions match the config: disconnect servers that are
+        gone, disabled or changed; connect new or changed ones. Untouched
+        servers keep their sessions."""
+        records = {r.name: r for r in mcp_config.load_enabled_servers()}
+        order = list(records)
 
-        # Let the group own its own exit stack (no exit_stack arg). Entering it
-        # as an async context means __aexit__ (in _teardown_group) closes every
-        # session's process/connection.
-        group = ClientSessionGroup(component_name_hook=self._name_hook)
-        await group.__aenter__()
+        if self._group is None:
+            group = ClientSessionGroup(component_name_hook=self._name_hook)
+            await group.__aenter__()
+            self._group = group
+        group = self._group
 
-        tools: dict[str, dict] = {}
-        for rec in records:
-            # Set during this connect so the name hook knows which server the
-            # tools belong to (the SDK passes server_info, but we key off our
-            # own config name for a stable, user-chosen prefix).
-            self._current_connect_name = rec.name
-            try:
-                await group.connect_to_server(_params_for(rec))
-            except Exception as exc:
-                log.warning("external mcp: server %r failed to connect: %s", rec.name, exc)
-                mcp_config.write_status(rec.name, status="error", error=str(exc), tool_count=0)
+        for name in list(self._sessions):
+            rec = records.get(name)
+            if rec is None or self._fingerprint(rec) != self._fingerprints[name]:
+                await self._disconnect(name)
+        for name in list(self._failed):
+            rec = records.get(name)
+            if rec is None or self._fingerprint(rec) != self._failed[name]:
+                del self._failed[name]
+
+        for name in order:
+            if name in self._sessions or name in self._failed:
                 continue
-            # Count this server's tools (those now in the group carrying our
-            # prefix) for the status line.
-            prefix = rec.name + NAME_SEP
-            count = sum(1 for n in group.tools if n.startswith(prefix))
-            mcp_config.write_status(rec.name, status="ok", error=None, tool_count=count)
-            log.info("external mcp: connected %r (%s) | %d tools", rec.name, rec.transport, count)
+            await self._connect(group, records[name])
 
-        self._current_connect_name = None
+        self._tools = {}
+        for name in order:
+            prefix = name + NAME_SEP
+            for tool_name, tool in group.tools.items():
+                if tool_name.startswith(prefix):
+                    self._tools[tool_name] = {
+                        "name": tool_name,
+                        "description": tool.description or "",
+                        "inputSchema": tool.inputSchema or {"type": "object", "properties": {}},
+                    }
 
-        # Snapshot the aggregated tools into our plain-dict cache (the in-memory
-        # source of truth the aggregator reads per request).
-        for name, tool in group.tools.items():
-            tools[name] = {
-                "name": name,
-                "description": tool.description or "",
-                "inputSchema": tool.inputSchema or {"type": "object", "properties": {}},
-            }
+    @staticmethod
+    def _fingerprint(rec: "mcp_config.ServerRecord") -> dict:
+        fp = asdict(rec)
+        fp.pop("enabled")
+        fp.pop("order")
+        return fp
 
-        self._group = group
-        self._tools = tools
+    async def _connect(self, group: ClientSessionGroup, rec: "mcp_config.ServerRecord") -> None:
+        # The name hook reads this to prefix the tools with our config name.
+        self._current_connect_name = rec.name
+        try:
+            session = await group.connect_to_server(_params_for(rec))
+        except Exception as exc:
+            log.warning("external mcp: server %r failed to connect: %s", rec.name, exc)
+            mcp_config.write_status(rec.name, status="error", error=str(exc), tool_count=0)
+            self._failed[rec.name] = self._fingerprint(rec)
+            return
+        finally:
+            self._current_connect_name = None
+        prefix = rec.name + NAME_SEP
+        count = sum(1 for n in group.tools if n.startswith(prefix))
+        mcp_config.write_status(rec.name, status="ok", error=None, tool_count=count)
+        self._sessions[rec.name] = session
+        self._fingerprints[rec.name] = self._fingerprint(rec)
+        log.info("external mcp: connected %r (%s) | %d tools", rec.name, rec.transport, count)
 
+    async def _disconnect(self, name: str) -> None:
+        session = self._sessions.pop(name)
+        self._fingerprints.pop(name, None)
+        try:
+            await self._group.disconnect_from_server(session)
+        except Exception as exc:
+            log.warning("external mcp: disconnect of %r failed: %s", name, exc)
     def _name_hook(self, name: str, server_info: types.Implementation) -> str:
         """Prefix every external tool with its (config) server name. Falls back
         to the server's self-reported name if we somehow lack a connect name."""

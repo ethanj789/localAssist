@@ -64,6 +64,14 @@ class MCPAggregator:
         except Exception as exc:
             log.warning("external mcp refresh failed (local tools unaffected): %s", exc)
 
+    async def sync(self) -> None:
+        """Apply config changes incrementally: only servers that were added,
+        removed, toggled or edited are (dis)connected."""
+        try:
+            await self._external.sync()
+        except Exception as exc:
+            log.warning("external mcp sync failed (local tools unaffected): %s", exc)
+
     # ── agent-facing interface (identical to the old MCPClient surface) ──────
 
     async def list_tools(self) -> list[dict]:
