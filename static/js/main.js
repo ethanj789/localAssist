@@ -14,7 +14,9 @@ import {
     deleteConversation
 } from './api/chat.js';
 // import { initVoiceRecorder, bindVoiceButton } from './api/voice.js'; // DEAD CODE — replaced by Web Speech API
-import { initWebSpeechVoice, bindWebSpeechButton } from './api/webSpeechVoice.js';
+// webSpeechVoice.js kept as an accuracy benchmark; the mic button now streams to
+// the backend STT service instead.
+import { bindSttButton } from './api/sttStream.js';
 import { initMemoryUI } from './ui/memory.js';
 import { initEditPanel, loadPendingEdit, clearPendingEdit, maybeAutoApprovePending } from './ui/editPanel.js';
 import { initCommandPanel, loadPendingCommand, clearPendingCommand } from './ui/commandPanel.js';
@@ -30,8 +32,7 @@ async function init() {
     initThemes();
     // initVoiceRecorder();  // DEAD CODE — Whisper-based voice disabled
     // bindVoiceButton();   // DEAD CODE — Whisper-based voice disabled
-    initWebSpeechVoice();
-    bindWebSpeechButton();
+    bindSttButton();
     bindInputEvents();
     bindButtons();
     initMemoryUI();

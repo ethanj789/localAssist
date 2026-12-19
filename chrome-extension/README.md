@@ -70,7 +70,5 @@ How it works (and why it's unobtrusive):
 
 ## Notes
 
-- Voice input uses the browser Web Speech API, which is allowed on `localhost`,
-  so it keeps working inside the panel.
-- CORS is already open on the server (`allow_origins=["*"]`), and the server
-  sends no `X-Frame-Options`, so embedding works without server changes.
+- Voice input in the panel streams mic audio to the server's `/stt/stream`
+  WebSocket (see the main README) and needs mic permission in the app's origin.

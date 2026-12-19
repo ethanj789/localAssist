@@ -10,7 +10,7 @@ from pathlib import Path
 #     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import logging
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -197,6 +197,14 @@ if tool_apps_dir.exists():
 @app.get("/")
 def root():
     return FileResponse("static/index.html")
+
+
+# ============ STT STREAMING ============
+
+@app.websocket("/stt/stream")
+async def stt_stream(ws: WebSocket):
+    from stt.transport import handle_stt_socket
+    await handle_stt_socket(ws, CONFIG)
 
 
 # ============ REINDEX ENDPOINTS ============

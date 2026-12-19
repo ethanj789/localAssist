@@ -205,6 +205,9 @@ CONFIG = {
     # Ollama thinking mode — set OLLAMA_THINKING=true to enable for all requests.
     # Can also be set per-request via request_kwargs["thinking"] = True/False.
     "ollama_thinking": os.getenv("OLLAMA_THINKING", "false").lower() == "true",
+    # Speech-to-text engine for /stt/stream. "echo" (no network, for testing) or
+    # "azure". Azure also needs AZURE_SPEECH_KEY / AZURE_SPEECH_REGION in .env.
+    "stt_provider": (os.getenv("STT_PROVIDER", "echo").strip().lower() or "echo"),
 }
 # SUMMARY_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"  # using small model for compression tasks
 # SUMMARY_MODEL = "llama-3.1-8b-instant" #deprecated :C
