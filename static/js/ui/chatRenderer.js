@@ -297,6 +297,44 @@ export function upgradeFileChipLinks(msgDiv, conversationId, files) {
 }
 
 /**
+ * Upgrade a message's optimistic image thumbnails so their anchor href points
+ * at the stored page image instead of the base64 data URL used for instant
+ * display. Without this, middle-click / "open in new tab" opens a huge
+ * data:image URL until the conversation is reloaded. The <img src> is left as
+ * the data URL (already painted, no refetch); only the <a href> changes.
+ *
+ * Image anchors and image file objects are matched positionally — both are in
+ * attachment-staging order (the server preps attachments in the order sent).
+ *
+ * @param {HTMLElement} msgDiv  the user message div holding the thumbnails
+ * @param {string} conversationId
+ * @param {Array<{type, path, pages}>} files  stored file objects from the server
+ */
+export function upgradeImageThumbLinks(msgDiv, conversationId, files) {
+    if (!msgDiv || !conversationId || !Array.isArray(files)) return;
+    const anchors = msgDiv.querySelectorAll('.msg-images a.msg-image');
+    if (!anchors.length) return;
+
+    // Expand image file objects into their per-page URLs, in order.
+    const urls = [];
+    files.forEach(f => {
+        if (!f || f.type !== 'image' || !f.path) return;
+        const pages = f.pages || 1;
+        for (let i = 1; i <= pages; i++) {
+            urls.push(`/chat-file/${conversationId}/${f.path}/${i}.png`);
+        }
+    });
+
+    anchors.forEach((a, i) => {
+        if (i >= urls.length) return;
+        // Only upgrade still-optimistic (data URL) anchors; leave the left-click
+        // lightbox handler alone (it shows the already-loaded data URL).
+        if (!a.href.startsWith('data:')) return;
+        a.href = urls[i];
+    });
+}
+
+/**
  * Open a fullscreen, in-window lightbox showing the given image.
  * Click the backdrop or press Escape to close. A single reusable overlay
  * element is kept in the DOM.

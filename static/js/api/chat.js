@@ -1,6 +1,6 @@
 import { API } from '../constants.js';
 import { escHtml, setStatus, showToast, scrollToBottom } from '../utils/dom.js';
-import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, setThinkingLabel, renderMarkdownStreaming, flushStreamingMarkdown, cancelStreamingMarkdown, appendOllamaStats, renderMath, upgradeFileChipLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from '../ui/chatRenderer.js';
+import { appendMsg, appendMsgAttachments, appendMsgQuotes, appendPill, renderLinkCard, renderMarkdown, renderActionButton, createThinkingBlock, setThinkingLabel, renderMarkdownStreaming, flushStreamingMarkdown, cancelStreamingMarkdown, appendOllamaStats, renderMath, upgradeFileChipLinks, upgradeImageThumbLinks, appendEditPill, appendEditRejectPill, toolRequestLabel, appendToolResultPill, renderCompletionBlock, renderFollowupBlock, renderCommandResultBlock } from '../ui/chatRenderer.js';
 import { handleConfirmRequired, hasPendingEdit } from '../ui/editPanel.js';
 import { handleCommandConfirm } from '../ui/commandPanel.js';
 import { handleSubagentEvent, resetSubagentBatch } from '../ui/subagentPanel.js';
@@ -396,6 +396,7 @@ export function handleStreamEvent(event, data, state) {
             const payload = typeof data === 'string' ? JSON.parse(data) : data;
             if (state.userDiv && payload && payload.conversation_id) {
                 upgradeFileChipLinks(state.userDiv, payload.conversation_id, payload.files || []);
+                upgradeImageThumbLinks(state.userDiv, payload.conversation_id, payload.files || []);
             }
         } catch (_) { /* non-fatal: chip still links after reload */ }
     }
