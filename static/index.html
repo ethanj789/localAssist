@@ -265,10 +265,20 @@
             <span class="chip-icon">🤖</span> <span id="mode-chip-label">Assistant</span>
           </button>
           <input type="hidden" id="agent-mode" value="assistant">
-          <input type="text" id="coding-root" class="chip-custom-input coding-root-input"
-                 placeholder="coding folder (blank = repo)" autocomplete="off" spellcheck="false"
-                 title="Folder the coding agent is rooted at. Blank or invalid falls back to the repo."
-                 style="display:none;">
+          <div class="coding-root-wrap" id="coding-root-wrap" style="display:none;">
+            <input type="text" id="coding-root" class="chip-custom-input coding-root-input"
+                   placeholder="coding folder (blank = repo)" autocomplete="off" spellcheck="false"
+                   title="Folder the coding agent is rooted at. Blank or invalid falls back to the repo.">
+            <button type="button" class="chip-toggle coding-root-browse" id="coding-root-browse"
+                    title="Browse for a folder">📁</button>
+            <div class="folder-picker" id="folder-picker" hidden>
+              <div class="folder-picker-path" id="folder-picker-path"></div>
+              <div class="folder-picker-list" id="folder-picker-list"></div>
+              <div class="folder-picker-actions">
+                <button type="button" class="folder-picker-btn" id="folder-picker-use">Use this folder</button>
+              </div>
+            </div>
+          </div>
           <button class="chip-toggle" id="chip-cloud-toggle" title="Toggle cloud/local model">
             <span class="chip-icon">☁️</span> <span id="cloud-chip-label">Local</span>
           </button>

@@ -54,6 +54,45 @@ def resolve_coding_root(raw: str | None) -> Path:
     return p
 
 
+def list_coding_dirs(raw: str | None) -> dict:
+    """List immediate subdirectories of `raw` for the folder-picker UI.
+
+    `raw` blank => start at ROOT_DIR's parent so the repo and its siblings show.
+    Hidden folders and the blocked parts (see `_CODING_ROOT_BLOCKED_PARTS`) are
+    filtered out. Returns the resolved current path, its parent (None at a
+    drive/fs root), and the child dirs sorted case-insensitively."""
+    if raw and str(raw).strip():
+        try:
+            cur = Path(str(raw).strip()).expanduser().resolve()
+        except Exception:
+            cur = ROOT_DIR.parent
+    else:
+        cur = ROOT_DIR.parent
+
+    if not cur.is_dir():
+        cur = ROOT_DIR.parent
+
+    dirs = []
+    try:
+        for entry in cur.iterdir():
+            name = entry.name
+            if name.startswith("."):
+                continue
+            if name.lower() in _CODING_ROOT_BLOCKED_PARTS:
+                continue
+            try:
+                if entry.is_dir():
+                    dirs.append(name)
+            except OSError:
+                continue
+    except (PermissionError, OSError):
+        dirs = []
+
+    dirs.sort(key=str.lower)
+    parent = None if cur.parent == cur else str(cur.parent)
+    return {"current": str(cur), "parent": parent, "dirs": dirs}
+
+
 def _load_model_settings() -> dict[str, dict[str, Any]]:
     defaults = {
         "default": {

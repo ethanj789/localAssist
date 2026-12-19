@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory, resolve_coding_root
+from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -679,6 +679,12 @@ async def get_chat_file(rel_path: str):
 
 class RenameConversationRequest(BaseModel):
     title: str
+
+
+@app.get("/coding-dirs")
+async def coding_dirs(path: str | None = None):
+    """List subdirectories for the coding-root folder picker (local only)."""
+    return list_coding_dirs(path)
 
 
 @app.get("/conversations")

@@ -136,6 +136,117 @@
     width: 200px;
 }
 
+/* ── Coding-root folder picker ── */
+.coding-root-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.coding-root-browse {
+    padding: 6px 9px;
+    border-radius: 8px;
+}
+
+.folder-picker {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 50;
+    width: 280px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    padding: 8px;
+    font-family: var(--sans);
+}
+
+.folder-picker-path {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    padding: 4px 6px 8px;
+    word-break: break-all;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+}
+
+.folder-picker-list {
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.folder-picker-row {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.4;
+    min-height: 30px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.folder-picker-row-icon {
+    flex: none;
+    font-size: 13px;
+}
+
+.folder-picker-row-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.folder-picker-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.folder-picker-empty {
+    font-size: 12px;
+    color: var(--muted);
+    font-style: italic;
+    padding: 6px 8px;
+}
+
+.folder-picker-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+}
+
+.folder-picker-btn {
+    background: rgba(124, 255, 182, 0.1);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.folder-picker-btn:hover {
+    background: rgba(124, 255, 182, 0.18);
+}
+
 .chip-custom-input::placeholder {
     color: var(--muted);
 }
