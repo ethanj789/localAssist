@@ -215,8 +215,7 @@ USER_SETTINGS_DEFAULTS: dict[str, Any] = {
     "dictation": {
         "enabled": False,
         "show_mic_icon": False,
-        "hotkey": "ctrl+x",
-        "press_delay_ms": 250,
+        "press_delay_ms": 750,
         "drain_ms": 2000,
     },
 }

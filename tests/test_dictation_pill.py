@@ -27,10 +27,20 @@ def test_session_always_visible_even_without_icon():
     m = PillModel(show_mic_icon=False)
     m.set_state(State.STARTING)
     assert m.view().visible is True
-    assert m.view().label == "starting…"
+    assert m.view().label == "starting…"  # pre-live: no mode prefix yet
     m.set_state(State.RECORDING)
-    assert m.view().label == "listening"
+    assert m.view().label == "dictation · listening"  # live: mode prefix
     print("ok test_session_always_visible_even_without_icon")
+
+
+def test_mode_shown_in_live_label():
+    m = PillModel(show_mic_icon=False)
+    m.set_mode("command")
+    m.set_state(State.RECORDING)
+    assert m.view().label == "command · listening"
+    m.set_state(State.FINALIZING)
+    assert m.view().label == "command · finishing…"
+    print("ok test_mode_shown_in_live_label")
 
 
 def test_partial_only_during_live_session():
@@ -68,6 +78,7 @@ if __name__ == "__main__":
     test_idle_hidden_without_mic_icon()
     test_idle_visible_with_mic_icon_no_text()
     test_session_always_visible_even_without_icon()
+    test_mode_shown_in_live_label()
     test_partial_only_during_live_session()
     test_state_transition_clears_partial_on_idle()
     test_dot_color_per_state()

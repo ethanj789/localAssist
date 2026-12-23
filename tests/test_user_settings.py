@@ -25,7 +25,7 @@ def test_defaults_when_no_file():
     s = config.get_user_settings()
     assert s["dictation"]["enabled"] is False
     assert s["dictation"]["show_mic_icon"] is False
-    assert s["dictation"]["hotkey"] == "ctrl+x"
+    assert s["dictation"]["press_delay_ms"] == 750
     assert s["dictation"]["drain_ms"] == 2000
     print("ok test_defaults_when_no_file")
 
@@ -35,7 +35,7 @@ def test_save_roundtrip_and_merge():
     merged = config.save_user_settings({"dictation": {"enabled": True}})
     # Patched key changed; untouched keys retain defaults.
     assert merged["dictation"]["enabled"] is True
-    assert merged["dictation"]["hotkey"] == "ctrl+x"
+    assert merged["dictation"]["press_delay_ms"] == 750
     # Persisted to disk and reloadable.
     reloaded = config.get_user_settings()
     assert reloaded["dictation"]["enabled"] is True

@@ -1,17 +1,29 @@
 """Global hold-to-talk hotkey via pynput.
 
-Parses a combo string like `ctrl+x` into a set of required keys (ctrl and
-win each match either side). Fires `on_press` once the full combo has been held
-past `press_delay_ms` (so a quick tap — e.g. a real Ctrl+X cut — doesn't start
-dictation), and `on_release` when it stops being fully held. Auto-repeat is
-naturally absorbed because we only fire on the *transition* into/out of held.
+Two modes share the Ctrl+Win base chord: holding it past `press_delay_ms`
+starts dictation; holding it *with* Tab starts a command session instead. The
+mode is decided once, when the delay elapses, from whatever is held at that
+instant (the "commit") and stays fixed until release. Fires `on_commit(mode)`
+then, and `on_release(mode)` when a base modifier (Ctrl or Win) lifts.
+
+Any key other than the base modifiers and Tab, pressed at any point after
+Ctrl+Win goes down, cancels the session (`on_cancel`) and nothing is injected.
+A quick tap of the base chord (shorter than the delay) starts nothing. Lifting a
+base modifier before the delay elapses is a quiet abort — no session, no cancel.
+Left and right Ctrl/Win are equivalent; Tab release after commit is a no-op.
 """
 from __future__ import annotations
 
+import enum
 import logging
 import threading
 
 log = logging.getLogger(__name__)
+
+
+class Mode(enum.Enum):
+    DICTATION = "dictation"
+    COMMAND = "command"
 
 
 # Named non-letter keys → virtual-key code. These never type a character or
@@ -48,57 +60,73 @@ def _parse_combo(combo: str) -> tuple[frozenset[str], str | None]:
     return frozenset(mods), key
 
 
-class HotkeyListener:
-    def __init__(self, combo: str, on_press, on_release, press_delay_ms: int = 0) -> None:
-        self._mods, self._char = _parse_combo(combo)
-        self._on_press = on_press
+class ModeHotkeyListener:
+    """Ctrl+Win base chord with an optional Tab modifier to pick command mode.
+
+    Callbacks run on the pynput listener thread:
+      on_commit(mode)  — delay elapsed, mode locked
+      on_release(mode) — a base modifier lifted after commit
+      on_cancel()      — a foreign key arrived; nuke without injecting
+    """
+
+    _BASE = frozenset({"ctrl", "win"})
+
+    def __init__(
+        self,
+        on_commit,
+        on_release,
+        on_cancel,
+        press_delay_ms: int = 750,
+    ) -> None:
+        self._on_commit = on_commit
         self._on_release = on_release
+        self._on_cancel = on_cancel
         self._press_delay = max(0, press_delay_ms) / 1000.0
         self._held_mods: set[str] = set()
-        self._char_down = False
-        self._fired = False
+        self._tab_down = False
+        self._mode: Mode | None = None  # set at commit, cleared at release/cancel
         self._pending: threading.Timer | None = None
         self._listener = None
+        self._lock = threading.Lock()
 
-    def _combo_satisfied(self) -> bool:
-        if self._mods - self._held_mods:
-            return False
-        if self._char is not None and not self._char_down:
-            return False
-        return True
+    def _base_held(self) -> bool:
+        return self._BASE <= self._held_mods
 
-    def _evaluate(self) -> None:
-        satisfied = self._combo_satisfied()
-        if satisfied and not self._fired and self._pending is None:
-            # A quick tap (e.g. a real Ctrl+X cut) must not start dictation, so
-            # the press only fires once the combo is held past press_delay.
-            if self._press_delay > 0:
-                self._pending = threading.Timer(self._press_delay, self._fire_press)
-                self._pending.daemon = True
-                self._pending.start()
-            else:
-                self._fire_press()
-        elif not satisfied:
-            if self._pending is not None:  # released before the delay elapsed
-                self._pending.cancel()
-                self._pending = None
-            if self._fired:
-                self._fired = False
-                try:
-                    self._on_release()
-                except Exception as exc:
-                    log.error("[hotkey] on_release failed: %s", exc)
+    def _cancel_pending(self) -> None:
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
 
-    def _fire_press(self) -> None:
-        self._pending = None
-        # A late release can race the timer: only fire if still held.
-        if not self._combo_satisfied():
-            return
-        self._fired = True
+    def _commit(self) -> None:
+        with self._lock:
+            self._pending = None
+            if self._mode is not None:  # already committed/cancelled
+                return
+            # A release can race the timer: only commit if the base is still held.
+            if not self._base_held():
+                return
+            self._mode = Mode.COMMAND if self._tab_down else Mode.DICTATION
+            mode = self._mode
         try:
-            self._on_press()
+            self._on_commit(mode)
         except Exception as exc:
-            log.error("[hotkey] on_press failed: %s", exc)
+            log.error("[hotkey] on_commit failed: %s", exc)
+
+    def _fire_cancel(self) -> None:
+        self._mode = None
+        try:
+            self._on_cancel()
+        except Exception as exc:
+            log.error("[hotkey] on_cancel failed: %s", exc)
+
+    def _fire_release(self, mode: Mode) -> None:
+        self._mode = None
+        try:
+            self._on_release(mode)
+        except Exception as exc:
+            log.error("[hotkey] on_release failed: %s", exc)
+
+    # ── Key-event mapping ────────────────────────────────────────────────────
 
     def _mod_of(self, key) -> str | None:
         from pynput import keyboard as kb
@@ -106,45 +134,68 @@ class HotkeyListener:
         mapping = {
             kb.Key.ctrl_l: "ctrl", kb.Key.ctrl_r: "ctrl", kb.Key.ctrl: "ctrl",
             kb.Key.cmd: "win", kb.Key.cmd_l: "win", kb.Key.cmd_r: "win",
-            kb.Key.alt_l: "alt", kb.Key.alt_r: "alt", kb.Key.alt: "alt",
-            kb.Key.alt_gr: "alt",
-            kb.Key.shift: "shift", kb.Key.shift_l: "shift", kb.Key.shift_r: "shift",
         }
         return mapping.get(key)
 
-    def _char_of(self, key) -> str | None:
-        """Resolve an incoming key event to the combo's key token.
+    def _is_tab(self, key) -> bool:
+        from pynput import keyboard as kb
 
-        Named keys (space, F-keys) and A–Z are matched by virtual-key code: it
-        is layout-stable and unaffected by modifiers, whereas with Ctrl held
-        `char` becomes a control code (Ctrl+Z -> '\\x1a') and never matches.
-        """
-        vk = getattr(key, "vk", None)
-        if vk is not None:
-            if 65 <= vk <= 90:
-                return chr(vk).lower()
-            if vk in _VK_NAME:
-                return _VK_NAME[vk]
-        ch = getattr(key, "char", None)
-        if ch:
-            return ch.lower()
-        return None
+        return key == kb.Key.tab or getattr(key, "vk", None) == 0x09
+
+    # ── pynput handlers ──────────────────────────────────────────────────────
 
     def _handle_press(self, key) -> None:
         mod = self._mod_of(key)
         if mod:
-            self._held_mods.add(mod)
-        elif self._char is not None and self._char_of(key) == self._char:
-            self._char_down = True
-        self._evaluate()
+            with self._lock:
+                self._held_mods.add(mod)
+                arm = self._base_held() and self._mode is None and self._pending is None
+                if arm:
+                    if self._press_delay > 0:
+                        self._pending = threading.Timer(self._press_delay, self._commit)
+                        self._pending.daemon = True
+                        self._pending.start()
+            if arm and self._press_delay <= 0:
+                self._commit()
+            return
+
+        if self._is_tab(key):
+            # Tab is a mode selector, never foreign input. After commit it's a
+            # no-op (mode is locked); before commit it steers toward command.
+            self._tab_down = True
+            return
+
+        # Any other key, once Ctrl+Win is in play, cancels the session.
+        with self._lock:
+            engaged = self._pending is not None or self._mode is not None
+            if not engaged:
+                return
+            self._cancel_pending()
+        self._fire_cancel()
 
     def _handle_release(self, key) -> None:
         mod = self._mod_of(key)
         if mod:
-            self._held_mods.discard(mod)
-        elif self._char is not None and self._char_of(key) == self._char:
-            self._char_down = False
-        self._evaluate()
+            with self._lock:
+                self._held_mods.discard(mod)
+                base_up = not self._base_held()
+                if not base_up:
+                    return
+                # Base modifier lifted.
+                if self._mode is not None:
+                    mode = self._mode
+                    committed = True
+                else:
+                    self._cancel_pending()  # released before commit → quiet abort
+                    committed = False
+            if committed:
+                self._fire_release(mode)
+            return
+
+        if self._is_tab(key):
+            self._tab_down = False
+
+    # ── Lifecycle ────────────────────────────────────────────────────────────
 
     def start(self) -> None:
         from pynput import keyboard as kb
@@ -153,13 +204,11 @@ class HotkeyListener:
             on_press=self._handle_press, on_release=self._handle_release
         )
         self._listener.start()
-        combo = sorted(self._mods) + ([self._char] if self._char else [])
-        log.info("[hotkey] listening for %s", "+".join(combo))
+        log.info("[hotkey] listening: ctrl+win (dictation), +tab (command)")
 
     def stop(self) -> None:
-        if self._pending is not None:
-            self._pending.cancel()
-            self._pending = None
+        with self._lock:
+            self._cancel_pending()
         if self._listener is not None:
             try:
                 self._listener.stop()

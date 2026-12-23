@@ -18,6 +18,9 @@ _LABELS = {
     State.ERROR: "error",
 }
 
+# Prefixed onto the live label so the pill shows which mode the hold selected.
+_MODE_LABELS = {"dictation": "dictation", "command": "command"}
+
 _DOT_COLORS = {
     State.IDLE: "#9e9e9e",
     State.STARTING: "#fb8c00",
@@ -43,11 +46,15 @@ class PillModel:
         self._show_mic_icon = show_mic_icon
         self._state = State.IDLE
         self._partial = ""
+        self._mode = "dictation"
 
     def set_state(self, state: State) -> None:
         self._state = state
         if state == State.IDLE:
             self._partial = ""
+
+    def set_mode(self, mode: str) -> None:
+        self._mode = mode
 
     def set_partial(self, text: str) -> None:
         # Pinned to live states; an idle partial is dropped, not surfaced later.
@@ -59,6 +66,9 @@ class PillModel:
         visible = (not idle) or self._show_mic_icon
         # Idle with the mic icon shows the glyph only (no text label).
         label = "" if idle else _LABELS.get(self._state, "")
+        # On a live session, lead with the selected mode so it's visible at a glance.
+        if self._state in _LIVE and label:
+            label = f"{_MODE_LABELS.get(self._mode, self._mode)} · {label}"
         partial = self._partial if self._state in _LIVE else ""
         return PillView(
             visible=visible,

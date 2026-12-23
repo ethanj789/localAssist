@@ -1,10 +1,15 @@
-"""Tests for the hotkey combo parser.
+"""Tests for the mode-aware hold-to-talk listener.
+
+Ctrl+Win held past the delay commits dictation; +Tab commits command. A foreign
+key cancels; lifting a base modifier before commit is a quiet abort, after
+commit it releases. Driven by calling the pynput handlers with fake keys, so no
+real keyboard hook is needed.
 
 Run: .venv\\Scripts\\python.exe -m tests.test_dictation_hotkey
 """
 import time
 
-from dictation.hotkey import HotkeyListener, _parse_combo
+from dictation.hotkey import ModeHotkeyListener, Mode, _parse_combo
 
 
 def test_parse_named_and_letter_keys():
@@ -15,56 +20,106 @@ def test_parse_named_and_letter_keys():
     print("ok test_parse_named_and_letter_keys")
 
 
-def _press(listener):
-    listener._held_mods.add("ctrl")
-    listener._char_down = True
-    listener._evaluate()
+class _Key:
+    def __init__(self, name=None, vk=None):
+        self._name = name
+        self.vk = vk
+
+    def __eq__(self, other):
+        return isinstance(other, _Key) and self._name == other._name
+
+    def __hash__(self):
+        return hash(self._name)
 
 
-def _release(listener):
-    listener._char_down = False
-    listener._evaluate()
+# Stand-ins resolved by the listener's pynput mapping. ctrl/win go through
+# _mod_of; tab through _is_tab (vk 0x09); others are foreign.
+def _patch_pynput(L, monkeypatch):
+    CTRL = _Key("ctrl")
+    WIN = _Key("win")
+    L._mod_of = lambda k: {id(CTRL): "ctrl", id(WIN): "win"}.get(id(k))
+    L._is_tab = lambda k: getattr(k, "vk", None) == 0x09
+    return CTRL, WIN
 
 
-def test_no_delay_fires_immediately():
-    fired = {"p": 0, "r": 0}
-    L = HotkeyListener("ctrl+x", lambda: fired.__setitem__("p", 1),
-                       lambda: fired.__setitem__("r", 1), press_delay_ms=0)
-    _press(L)
-    assert fired["p"] == 1  # fires on the transition, no timer
-    _release(L)
-    assert fired["r"] == 1
-    print("ok test_no_delay_fires_immediately")
+def _make(**cb):
+    fired = {"commit": None, "release": None, "cancel": 0}
+    L = ModeHotkeyListener(
+        on_commit=lambda m: fired.__setitem__("commit", m),
+        on_release=lambda m: fired.__setitem__("release", m),
+        on_cancel=lambda: fired.__setitem__("cancel", fired["cancel"] + 1),
+        press_delay_ms=cb.get("delay", 40),
+    )
+    CTRL, WIN = _patch_pynput(L, None)
+    return L, fired, CTRL, WIN
 
 
-def test_quick_tap_does_not_fire():
-    # A tap shorter than the delay (a real Ctrl+X cut) must start nothing.
-    fired = {"p": 0, "r": 0}
-    L = HotkeyListener("ctrl+x", lambda: fired.__setitem__("p", fired["p"] + 1),
-                       lambda: fired.__setitem__("r", fired["r"] + 1), press_delay_ms=100)
-    _press(L)
-    time.sleep(0.03)
-    _release(L)
-    time.sleep(0.12)
-    assert fired == {"p": 0, "r": 0}, fired
-    print("ok test_quick_tap_does_not_fire")
+def test_dictation_commits_after_delay():
+    L, fired, CTRL, WIN = _make(delay=40)
+    L._handle_press(CTRL)
+    L._handle_press(WIN)
+    assert fired["commit"] is None  # not yet — within the delay
+    time.sleep(0.07)
+    assert fired["commit"] == Mode.DICTATION
+    L._handle_release(CTRL)  # lifting a base modifier releases
+    assert fired["release"] == Mode.DICTATION
+    print("ok test_dictation_commits_after_delay")
 
 
-def test_hold_past_delay_fires_then_releases():
-    fired = {"p": 0, "r": 0}
-    L = HotkeyListener("ctrl+x", lambda: fired.__setitem__("p", fired["p"] + 1),
-                       lambda: fired.__setitem__("r", fired["r"] + 1), press_delay_ms=50)
-    _press(L)
-    time.sleep(0.12)
-    assert fired["p"] == 1, fired
-    _release(L)
-    assert fired["r"] == 1, fired
-    print("ok test_hold_past_delay_fires_then_releases")
+def test_tab_held_commits_command():
+    L, fired, CTRL, WIN = _make(delay=40)
+    tab = _Key("tab", vk=0x09)
+    L._handle_press(CTRL)
+    L._handle_press(WIN)
+    L._handle_press(tab)  # Tab before commit → command mode
+    time.sleep(0.07)
+    assert fired["commit"] == Mode.COMMAND
+    # Tab release after commit is a no-op; mode stays locked until a base lifts.
+    L._handle_release(tab)
+    assert fired["release"] is None
+    L._handle_release(WIN)
+    assert fired["release"] == Mode.COMMAND
+    print("ok test_tab_held_commits_command")
+
+
+def test_quick_tap_before_delay_aborts_quietly():
+    L, fired, CTRL, WIN = _make(delay=80)
+    L._handle_press(CTRL)
+    L._handle_press(WIN)
+    time.sleep(0.02)
+    L._handle_release(WIN)  # released before commit
+    time.sleep(0.09)
+    assert fired["commit"] is None and fired["release"] is None and fired["cancel"] == 0
+    print("ok test_quick_tap_before_delay_aborts_quietly")
+
+
+def test_foreign_key_during_window_cancels():
+    L, fired, CTRL, WIN = _make(delay=80)
+    L._handle_press(CTRL)
+    L._handle_press(WIN)
+    L._handle_press(_Key("a", vk=ord("A")))  # foreign key within the window
+    time.sleep(0.1)
+    assert fired["cancel"] == 1
+    assert fired["commit"] is None  # pending timer was cancelled
+    print("ok test_foreign_key_during_window_cancels")
+
+
+def test_foreign_key_after_commit_cancels():
+    L, fired, CTRL, WIN = _make(delay=30)
+    L._handle_press(CTRL)
+    L._handle_press(WIN)
+    time.sleep(0.06)
+    assert fired["commit"] == Mode.DICTATION
+    L._handle_press(_Key("b", vk=ord("B")))
+    assert fired["cancel"] == 1
+    print("ok test_foreign_key_after_commit_cancels")
 
 
 if __name__ == "__main__":
     test_parse_named_and_letter_keys()
-    test_no_delay_fires_immediately()
-    test_quick_tap_does_not_fire()
-    test_hold_past_delay_fires_then_releases()
+    test_dictation_commits_after_delay()
+    test_tab_held_commits_command()
+    test_quick_tap_before_delay_aborts_quietly()
+    test_foreign_key_during_window_cancels()
+    test_foreign_key_after_commit_cancels()
     print("\nall dictation hotkey tests passed")

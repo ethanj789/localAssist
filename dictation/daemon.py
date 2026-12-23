@@ -14,7 +14,7 @@ import logging
 import threading
 
 from .controller import SessionController, State
-from .hotkey import HotkeyListener
+from .hotkey import ModeHotkeyListener, Mode
 from .inject import KeystrokeSink
 from .capture import MicCapture
 from .ws_client import SttWsClient
@@ -28,27 +28,79 @@ def _ws_url() -> str:
     return f"{base}/stt/stream"
 
 
-class _ControllerSink:
-    """Routes partials to the controller (→ pill) and finals to the real sink."""
+class CommandSink:
+    """Placeholder command-mode sink: no keystroke injection.
 
-    def __init__(self, controller: SessionController, final_sink) -> None:
-        self._controller = controller
-        self._final_sink = final_sink
+    Buffers finals over the hold and, on flush (session end), hands the joined
+    transcript to `on_command`. The command pipeline (search / app opening /
+    system model) is built from there.
+    """
+
+    def __init__(self, on_command) -> None:
+        self._on_command = on_command
+        self._parts: list[str] = []
+        self._lock = threading.Lock()
+
+    def on_partial(self, text: str) -> None:
+        return
+
+    def on_final(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        with self._lock:
+            self._parts.append(text)
+
+    def flush(self) -> None:
+        with self._lock:
+            transcript = " ".join(self._parts).strip()
+            self._parts = []
+        if transcript:
+            try:
+                self._on_command(transcript)
+            except Exception as exc:
+                log.error("[daemon] command handler failed: %s", exc)
+
+    def reset_spacing(self) -> None:
+        with self._lock:
+            self._parts = []
+
+
+class _ControllerSink:
+    """Routes partials to the controller (→ pill) and finals to the mode's sink.
+
+    The active mode is set at hotkey commit; it selects the keystroke injector
+    (dictation) or the command buffer. Defaults to dictation so a session that
+    somehow starts without a mode still types rather than silently drops text.
+    """
+
+    def __init__(self, sinks: dict) -> None:
+        self._controller = None  # bound per session by the ws_factory
+        self._sinks = sinks
+        self._mode = Mode.DICTATION
+
+    def set_mode(self, mode: Mode) -> None:
+        self._mode = mode
+
+    @property
+    def active(self):
+        return self._sinks[self._mode]
 
     def on_partial(self, text: str) -> None:
         self._controller.partial(text)
 
     def on_final(self, text: str) -> None:
-        self._final_sink.on_final(text)
+        self.active.on_final(text)
 
 
-def _build_controller(loop, settings, sink, on_state, on_partial) -> SessionController:
+def _build_controller(loop, settings, router: "_ControllerSink", on_state, on_partial) -> SessionController:
     drain_ms = int(settings.get("drain_ms", 2000))
 
     def ws_factory(ctrl: SessionController):
+        router._controller = ctrl  # same router instance across sessions
         return SttWsClient(
             _ws_url(),
-            _ControllerSink(ctrl, sink),
+            router,
             provider="azure",
             drain_ms=drain_ms,
             on_error=lambda m: log.error("[daemon] ws error: %s", m),
@@ -109,30 +161,41 @@ def _run_with_ui(settings: dict) -> None:
     bridge.state_changed.connect(lambda s: (model.set_state(s), pill.refresh()))
     bridge.partial_changed.connect(lambda t: (model.set_partial(t), pill.refresh()))
 
-    sink = KeystrokeSink()
+    def on_command(text: str) -> None:
+        # Placeholder seam: the command pipeline (search / app opening / system
+        # model) runs from here. For now, surface the captured transcript.
+        log.info("[daemon] command transcript: %s", text)
+
+    sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
+    router = _ControllerSink(sinks)
 
     def on_state(state):
         if state == State.RECORDING:
-            sink.reset_spacing()
+            router.active.reset_spacing()
         elif state == State.IDLE:
-            # Drain any finals that arrived mid-hold, now that the keys are up.
-            sink.flush()
+            # Drain finals now that the keys are up (inject or run the command).
+            router.active.flush()
         bridge.state_changed.emit(state)
 
     def on_partial(text):
         bridge.partial_changed.emit(text)
 
     loop, _thread = _start_async_loop()
-    controller = _build_controller(loop, settings, sink, on_state, on_partial)
+    controller = _build_controller(loop, settings, router, on_state, on_partial)
 
-    listener = HotkeyListener(
-        settings["hotkey"],
-        controller.key_down,
-        controller.key_up,
-        press_delay_ms=int(settings.get("press_delay_ms", 0)),
+    def on_commit(mode: Mode):
+        router.set_mode(mode)
+        model.set_mode(mode.value)
+        controller.key_down()
+
+    listener = ModeHotkeyListener(
+        on_commit=on_commit,
+        on_release=lambda mode: controller.key_up(),
+        on_cancel=controller.cancel,
+        press_delay_ms=int(settings.get("press_delay_ms", 750)),
     )
     listener.start()
-    log.info("[daemon] running (UI). hold %s to dictate.", settings["hotkey"])
+    log.info("[daemon] running (UI). hold ctrl+win to dictate, +tab for commands.")
 
     try:
         app.exec()
@@ -144,27 +207,37 @@ def _run_with_ui(settings: dict) -> None:
 def _run_headless(settings: dict) -> None:
     async def _main():
         loop = asyncio.get_running_loop()
-        sink = KeystrokeSink()
+
+        def on_command(text: str) -> None:
+            log.info("[daemon] command transcript: %s", text)
+
+        sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
+        router = _ControllerSink(sinks)
 
         def on_state(state):
             if state == State.RECORDING:
-                sink.reset_spacing()
+                router.active.reset_spacing()
             elif state == State.IDLE:
-                sink.flush()
-            log.info("[daemon] state=%s", state.value)
+                router.active.flush()
+            log.info("[daemon] state=%s mode=%s", state.value, router._mode.value)
 
         def on_partial(text):
             log.info("[daemon] partial: %s", text)
 
-        controller = _build_controller(loop, settings, sink, on_state, on_partial)
-        listener = HotkeyListener(
-            settings["hotkey"],
-            controller.key_down,
-            controller.key_up,
-            press_delay_ms=int(settings.get("press_delay_ms", 0)),
+        controller = _build_controller(loop, settings, router, on_state, on_partial)
+
+        def on_commit(mode: Mode):
+            router.set_mode(mode)
+            controller.key_down()
+
+        listener = ModeHotkeyListener(
+            on_commit=on_commit,
+            on_release=lambda mode: controller.key_up(),
+            on_cancel=controller.cancel,
+            press_delay_ms=int(settings.get("press_delay_ms", 750)),
         )
         listener.start()
-        log.info("[daemon] running (headless). hold %s to dictate.", settings["hotkey"])
+        log.info("[daemon] running (headless). hold ctrl+win to dictate, +tab for commands.")
         try:
             while True:
                 await asyncio.sleep(3600)

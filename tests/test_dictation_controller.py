@@ -48,33 +48,33 @@ def test_combo_parsing():
     print("ok test_combo_parsing")
 
 
-def test_hotkey_fires_with_ctrl_control_code_char():
-    """With Ctrl held, pressing X yields char='\\x18' (Ctrl+X control code). The
-    listener must still recognize 'x' via the virtual-key code, not the char."""
-    from pynput import keyboard as kb
-    from dictation.hotkey import HotkeyListener
+def test_cancel_tears_down_without_draining():
+    """cancel() stops mic + WS and returns to idle; it does NOT call ws.stop's
+    drain path differently, but it must not leave the controller busy."""
+    async def run():
+        loop = asyncio.get_running_loop()
+        ws = _FakeWs()
+        cap = _FakeCapture()
+        states = []
+        ctrl = SessionController(
+            loop, lambda c: ws, lambda: cap, on_state=states.append
+        )
+        ctrl.key_down()
+        await asyncio.sleep(0.05)
+        assert ctrl.state == State.RECORDING, states
+        ctrl.cancel()
+        await asyncio.sleep(0.05)
+        assert ctrl.state == State.IDLE, states
+        assert cap.stopped == 1 and ws.stopped == 1
+        assert ctrl._busy is False
+        # A cancel with nothing live is a no-op.
+        ctrl.cancel()
+        await asyncio.sleep(0.02)
+        assert cap.stopped == 1
+        return ws
 
-    class _FakeKey:
-        def __init__(self, char=None, vk=None):
-            self.char = char
-            self.vk = vk
-
-    fired = {"press": 0, "release": 0}
-    hl = HotkeyListener(
-        "ctrl+x",
-        lambda: fired.__setitem__("press", fired["press"] + 1),
-        lambda: fired.__setitem__("release", fired["release"] + 1),
-    )
-    x_as_ctrl_code = _FakeKey(char="\x18", vk=ord("X"))  # 88
-
-    hl._handle_press(kb.Key.ctrl_l)
-    assert fired["press"] == 0, "combo not complete yet"
-    hl._handle_press(x_as_ctrl_code)
-    assert fired["press"] == 1, "combo should fire despite control-code char"
-    # Releasing the letter breaks the combo.
-    hl._handle_release(x_as_ctrl_code)
-    assert fired["release"] == 1
-    print("ok test_hotkey_fires_with_ctrl_control_code_char")
+    asyncio.run(run())
+    print("ok test_cancel_tears_down_without_draining")
 
 
 def test_full_session_cycle():
@@ -172,7 +172,7 @@ def test_start_error_tears_down_and_resets():
 
 if __name__ == "__main__":
     test_combo_parsing()
-    test_hotkey_fires_with_ctrl_control_code_char()
+    test_cancel_tears_down_without_draining()
     test_full_session_cycle()
     test_key_down_debounced()
     test_key_up_without_down_is_noop()

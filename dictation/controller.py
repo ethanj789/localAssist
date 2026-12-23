@@ -87,6 +87,13 @@ class SessionController:
             return
         asyncio.run_coroutine_threadsafe(self._end_session(), self._loop)
 
+    def cancel(self) -> None:
+        """Called from the hotkey thread when a foreign key aborts the hold.
+        Tears mic + WS down without draining or injecting anything."""
+        if not self._busy:
+            return
+        asyncio.run_coroutine_threadsafe(self._cancel_session(), self._loop)
+
     # ── Session lifecycle (on the event loop) ────────────────────────────────
 
     async def _start_session(self) -> None:
@@ -121,6 +128,12 @@ class SessionController:
             except Exception as exc:
                 log.error("[controller] drain failed: %s", exc)
             self._ws = None
+        self._set_state(State.IDLE)
+        self._busy = False
+
+    async def _cancel_session(self) -> None:
+        self._set_state(State.FINALIZING)
+        await self._teardown()  # drops any buffered finals; nothing is injected
         self._set_state(State.IDLE)
         self._busy = False
 
