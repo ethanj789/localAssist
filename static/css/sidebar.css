@@ -295,6 +295,12 @@ aside {
     color: var(--muted);
 }
 
+.config-row--switch {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .config-row input,
 .config-row select,
 .config-row textarea {

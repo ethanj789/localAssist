@@ -70,7 +70,7 @@ function renderServers(servers) {
                     <span class="mcp-status-dot ${st.cls}" title="${st.label}"></span>
                     <span class="mcp-server-name">${name}</span>
                     <span class="mcp-server-actions">
-                        <button class="mcp-switch mcp-toggle" role="switch" aria-checked="${srv.enabled}" title="${srv.enabled ? 'disable' : 'enable'}"></button>
+                        <button class="pill-switch mcp-toggle" role="switch" aria-checked="${srv.enabled}" title="${srv.enabled ? 'disable' : 'enable'}"></button>
                         <button class="mcp-delete" title="delete server" aria-label="delete server">✕</button>
                     </span>
                 </div>

@@ -20,6 +20,9 @@ async function patchSettings(patch) {
   return r.json();
 }
 
+const isOn = (el) => el.getAttribute('aria-checked') === 'true';
+const setOn = (el, on) => el.setAttribute('aria-checked', on ? 'true' : 'false');
+
 export async function initSettingsPanel() {
   const enabled = document.getElementById('cfg-dictation-enabled');
   const micIcon = document.getElementById('cfg-dictation-mic-icon');
@@ -28,21 +31,23 @@ export async function initSettingsPanel() {
   try {
     const s = await fetchSettings();
     const d = (s && s.dictation) || {};
-    if (enabled) enabled.checked = !!d.enabled;
-    if (micIcon) micIcon.checked = !!d.show_mic_icon;
+    if (enabled) setOn(enabled, !!d.enabled);
+    if (micIcon) setOn(micIcon, !!d.show_mic_icon);
   } catch {
-    // Leave defaults (unchecked) if the read fails; toggling still works.
+    // Leave defaults (off) if the read fails; toggling still works.
   }
 
-  const onChange = (key, el) => async () => {
+  const onToggle = (key, el) => async () => {
+    const next = !isOn(el);
+    setOn(el, next);
     try {
-      await patchSettings({ dictation: { [key]: el.checked } });
+      await patchSettings({ dictation: { [key]: next } });
     } catch {
-      el.checked = !el.checked; // revert the optimistic flip
+      setOn(el, !next); // revert the optimistic flip
       showToast('could not save setting');
     }
   };
 
-  if (enabled) enabled.addEventListener('change', onChange('enabled', enabled));
-  if (micIcon) micIcon.addEventListener('change', onChange('show_mic_icon', micIcon));
+  if (enabled) enabled.addEventListener('click', onToggle('enabled', enabled));
+  if (micIcon) micIcon.addEventListener('click', onToggle('show_mic_icon', micIcon));
 }
