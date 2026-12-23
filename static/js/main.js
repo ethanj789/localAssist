@@ -3,6 +3,7 @@ import { showToast, scrollToBottom, escHtml } from './utils/dom.js';
 import { initThemes } from './ui/theme.js';
 import { loadConfig, applyConfig, bindReindexButtons, reflectProvider, setProviderLocked, providerLocked } from './api/config.js';
 import { bindMcpPanel } from './api/mcp.js';
+import { initSettingsPanel } from './api/settings.js';
 import {
     sendMessage,
     cancelStream,
@@ -46,6 +47,7 @@ async function init() {
     bindReindexButtons();
     bindMcpPanel();
     bindSettingsAccordion();
+    initSettingsPanel();
     initAttachments(showToast);
     initQuotes();
 

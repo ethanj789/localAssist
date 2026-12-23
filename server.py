@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs
+from config import CONFIG, ROOT_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, save_user_settings
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -148,7 +148,21 @@ async def lifespan(app: FastAPI):
 
     asyncio.get_event_loop().create_task(_warmup_ollama_kv())
 
+    # Launch the dictation daemon if the user has it enabled. Toggling the
+    # setting at runtime (POST /api/settings) starts/stops it live.
+    try:
+        from dictation import supervisor as dictation_supervisor
+        if get_user_settings().get("dictation", {}).get("enabled"):
+            dictation_supervisor.start()
+    except Exception as exc:
+        logging.warning(f"[dictation] startup launch failed (non-fatal): {exc}")
+
     yield
+    try:
+        from dictation import supervisor as dictation_supervisor
+        dictation_supervisor.stop()
+    except Exception:
+        pass
     await mcp.aclose()
 
 
@@ -200,7 +214,9 @@ def root():
 
 
 # ============ STT STREAMING ============
-
+# chat = from ui, 
+# echo = tests,
+# dictation = stt daemon.
 @app.websocket("/stt/stream")
 async def stt_stream(ws: WebSocket):
     from stt.transport import handle_stt_socket
@@ -390,6 +406,28 @@ async def toggle_mcp_server(body: McpToggleIn):
         raise HTTPException(status_code=404, detail=str(exc))
     await mcp.sync()
     return {"status": "ok", "servers": mcp.external_status()}
+
+
+# ── General user settings (read/write user_settings.json) ────────────────────
+# GET returns the merged settings (defaults overlaid with the file); POST does a
+# validated merge, persists, and returns the fresh view. Toggling
+# dictation.enabled starts/stops the dictation daemon live (see supervisor).
+
+@app.get("/api/settings")
+async def read_settings():
+    return get_user_settings()
+
+
+@app.post("/api/settings")
+async def write_settings(patch: dict):
+    before = get_user_settings()
+    merged = save_user_settings(patch)
+    try:
+        from dictation.supervisor import reconcile_from_settings
+        reconcile_from_settings(before, merged)
+    except Exception as exc:
+        logging.warning(f"[dictation] settings reconcile failed (non-fatal): {exc}")
+    return merged
 
 
 @app.get("/memory")
@@ -849,4 +887,6 @@ if __name__ == "__main__":
             "aiWorkspace/*",     # Matches 'aiWorkspace/simpleHelper.py' 
             "aiWorkspace/*/*",    # Matches files inside nested subfolders if any
             "**/logs.txt",
+            "**/dictation.log",   # daemon log rotates constantly — don't reload on it
+            "**/user_settings.json",  # settings writes shouldn't bounce the server
         ])

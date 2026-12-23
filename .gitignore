@@ -6,6 +6,9 @@
 *.p12
 logs.txt
 logs.txt.*
+dictation.log
+dictation.log.*
+user_settings.json
 __pycache__/
 aiWorkspace/
 update.bat

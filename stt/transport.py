@@ -59,8 +59,6 @@ async def handle_stt_socket(ws: WebSocket, config: dict | None = None) -> None:
             if kind == "start":
                 if provider is not None:
                     provider.stop()
-                # `source` ("chat" now; "dictation" reserved) is accepted for
-                # future per-source handling — not branched on yet.
                 try:
                     provider = get_stt_provider(payload.get("provider"), config)
                     provider.start(
@@ -75,8 +73,14 @@ async def handle_stt_socket(ws: WebSocket, config: dict | None = None) -> None:
                 await ws.send_json({"type": "ready"})
             elif kind == "stop":
                 if provider is not None:
-                    provider.stop()
+                    # provider.stop() blocks until the engine flushes its final
+                    # recognition (Azure). Run it off the event loop so trailing
+                    # final relays (call_soon_threadsafe) can still be scheduled,
+                    # then signal `done` so a draining client knows every final
+                    # has been sent and it can close.
+                    await loop.run_in_executor(None, provider.stop)
                     provider = None
+                await ws.send_json({"type": "done"})
     except WebSocketDisconnect:
         pass
     except Exception as exc:

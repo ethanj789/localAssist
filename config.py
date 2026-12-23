@@ -10,6 +10,7 @@ load_dotenv()
 
 ROOT_DIR = Path(__file__).resolve().parent
 MODEL_SETTINGS_PATH = ROOT_DIR / "model_settings.json"
+USER_SETTINGS_PATH = ROOT_DIR / "user_settings.json"
 
 
 # Directory names that must never appear anywhere in a coding root — credential
@@ -202,6 +203,72 @@ def get_model_setting(name: str, fallback: str | None = None) -> dict[str, Any]:
 
 def get_model_value(name: str, key: str, fallback: Any = None) -> Any:
     return get_model_setting(name).get(key, fallback)
+
+
+# ─── General user settings (user_settings.json) ─────────────────────────────
+# A single general-purpose settings store the web UI reads/writes and the
+# dictation daemon reads on startup. Kept deliberately general so other UI
+# settings migrate in here over time. Separate from model_settings.json and the
+# MCP sidecar, which govern unrelated concerns.
+
+USER_SETTINGS_DEFAULTS: dict[str, Any] = {
+    "dictation": {
+        "enabled": False,
+        "show_mic_icon": False,
+        "hotkey": "ctrl+x",
+        "press_delay_ms": 250,
+        "drain_ms": 2000,
+    },
+}
+
+
+def _deep_merge_settings(defaults: dict, loaded: Any) -> dict:
+    """Recursively overlay `loaded` onto `defaults`.
+
+    Only keys already present in `defaults` are honored; unknown keys in the
+    loaded file are ignored so the shape stays predictable. Nested dicts recurse;
+    scalars are taken from `loaded` when the type is compatible."""
+    merged = dict(defaults)
+    if not isinstance(loaded, dict):
+        return merged
+    for key, default_val in defaults.items():
+        if key not in loaded:
+            continue
+        val = loaded[key]
+        if isinstance(default_val, dict):
+            merged[key] = _deep_merge_settings(default_val, val if isinstance(val, dict) else {})
+        elif isinstance(val, type(default_val)) or (
+            isinstance(default_val, (int, float)) and isinstance(val, (int, float))
+        ):
+            merged[key] = val
+    return merged
+
+
+def get_user_settings() -> dict[str, Any]:
+    """Return the merged user settings (defaults overlaid with the file)."""
+    loaded: Any = None
+    try:
+        if USER_SETTINGS_PATH.exists():
+            with USER_SETTINGS_PATH.open("r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+    except Exception as exc:
+        print(f"[config] failed to load user settings {USER_SETTINGS_PATH}: {exc}")
+        loaded = None
+    return _deep_merge_settings(USER_SETTINGS_DEFAULTS, loaded)
+
+
+def save_user_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    """Shallow-per-section merge `patch` into the current settings, persist, and
+    return the fresh merged view. `patch` is validated against the known shape
+    (unknown keys dropped) so a malformed POST can't corrupt the store."""
+    current = get_user_settings()
+    validated = _deep_merge_settings(current, patch)
+    try:
+        with USER_SETTINGS_PATH.open("w", encoding="utf-8") as fh:
+            json.dump(validated, fh, indent=4)
+    except Exception as exc:
+        print(f"[config] failed to save user settings {USER_SETTINGS_PATH}: {exc}")
+    return validated
 
 
 def _normalize_provider(value: Any) -> str | None:
