@@ -42,7 +42,8 @@ def _build_command_handler():
     try:
         allowlist = load_allowlist()
         classifier = Classifier(allowlist.permitted_list)
-        ollama_base_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
+        from config import CONFIG
+        ollama_base_url = CONFIG["ollama_base_url"]
         pipeline = Pipeline(classifier, allowlist, ollama_base_url)
     except Exception as exc:
         log.error("[daemon] command pipeline unavailable: %s", exc)

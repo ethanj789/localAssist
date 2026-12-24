@@ -27,6 +27,9 @@ DATA_DIR = _data_dir()
 
 MODEL_SETTINGS_PATH = ROOT_DIR / "model_settings.json"  # shipped default, read-only
 USER_SETTINGS_PATH = DATA_DIR / "user_settings.json"
+# Secrets live in their OWN file, separate from general settings, so the
+# settings store can be surfaced/edited freely without exposing API keys.
+SECRETS_PATH = DATA_DIR / "secrets.json"
 
 
 # Directory names that must never appear anywhere in a coding root — credential
@@ -241,6 +244,32 @@ USER_SETTINGS_DEFAULTS: dict[str, Any] = {
         "prompt": False,
         "tools": False,
     },
+    # Local Ollama connection + tunables. Empty / zero means "unset, fall back
+    # to env then the hardcoded default", so a fresh install with an empty
+    # settings file behaves exactly as before.
+    "ollama": {
+        "base_url": "",
+        "num_ctx": 0,
+        "thinking": False,
+    },
+    # Default chat model and STT engine. Empty => env (MODEL / STT_PROVIDER) then
+    # the hardcoded default.
+    "model": "",
+    "stt_provider": "",
+    # Runtime tunables. Zero => env then the hardcoded default. These seed CONFIG
+    # at import and are re-applied to the live CONFIG dict on a settings POST, so
+    # a change takes effect mid-chat (next turn) without a restart.
+    "limits": {
+        "max_searches": 0,
+        "max_tokens": 0,
+        "temperature": 0.0,
+        "max_emails": 0,
+        "max_tools": 0,
+    },
+    # Agent workspace folder (user content, lives anywhere on the device). Empty
+    # => fall back to the WORKSPACE env var, then DATA_DIR/workspace. Validated
+    # through resolve_coding_root before use (see get_workspace_root).
+    "workspace_path": "",
 }
 
 
@@ -293,11 +322,58 @@ def save_user_settings(patch: dict[str, Any]) -> dict[str, Any]:
     return validated
 
 
+# ─── Secrets (secrets.json) ─────────────────────────────────────────────────
+# API keys live in their own file (DATA_DIR/secrets.json), the single source of
+# truth in both dev and packaged builds — no env fallback, so `.env` keys are
+# ignored for secrets. Returns "" when unset; callers treat an empty key as
+# "feature disabled" and degrade gracefully.
+
+def get_secret(name: str) -> str:
+    """Return the value for secret `name` from secrets.json, or "" when unset."""
+    try:
+        if SECRETS_PATH.exists():
+            with SECRETS_PATH.open("r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                val = data.get(name)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    except Exception as exc:
+        print(f"[config] failed to load secrets {SECRETS_PATH}: {exc}")
+    return ""
+
+
 def get_lean_flags() -> tuple[bool, bool]:
     """Return (lean_prompt, lean_tools) from user settings. Single read point so
     the warmup and both agent loops stay in sync on which prefix to build."""
     lean = get_user_settings().get("lean", {})
     return bool(lean.get("prompt")), bool(lean.get("tools"))
+
+
+def get_workspace_root() -> Path:
+    """Resolve the agent workspace folder. Precedence:
+        1. user_settings["workspace_path"] (folder-picker UI) — wins
+        2. WORKSPACE env var (dev/power-user override)
+        3. DATA_DIR / "workspace" (writable default, valid in dev and bundle)
+    The chosen path is validated through resolve_coding_root (rejects drive
+    roots, home, credential/VCS dirs). The default is created if absent so the
+    validator's is_dir() check passes on a fresh install."""
+    picked = get_user_settings().get("workspace_path")
+    if isinstance(picked, str) and picked.strip():
+        return resolve_coding_root(picked)
+
+    env_ws = os.getenv("WORKSPACE")
+    if env_ws and env_ws.strip():
+        # Relative env values resolve against ROOT_DIR (preserves the historical
+        # `WORKSPACE=aiWorkspace` dev default).
+        p = Path(env_ws.strip())
+        if not p.is_absolute():
+            p = ROOT_DIR / p
+        return resolve_coding_root(str(p))
+
+    default = DATA_DIR / "workspace"
+    default.mkdir(parents=True, exist_ok=True)
+    return resolve_coding_root(str(default))
 
 
 def _normalize_provider(value: Any) -> str | None:
@@ -316,34 +392,77 @@ else:
 # Cloud provider is always openrouter; groq remains available as an explicit override via USE_PROVIDER=groq
 default_remote = "groq" if os.getenv("USE_PROVIDER", "").strip().lower() == "groq" else "openrouter"
 
+def resolve_runtime_config(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve the user-configurable runtime values with precedence
+    settings → env → hardcoded default. Returns ONLY the settings-driven keys so
+    the caller can overlay them onto CONFIG. Used at import to seed CONFIG and on
+    a settings POST to re-apply changes live (see apply_runtime_config)."""
+    s = settings if settings is not None else get_user_settings()
+    ollama = s.get("ollama", {}) if isinstance(s.get("ollama"), dict) else {}
+    limits = s.get("limits", {}) if isinstance(s.get("limits"), dict) else {}
+
+    base_url = (ollama.get("base_url") or "").strip() or os.getenv("OLLAMA_URL", "http://localhost:11434")
+    num_ctx = int(ollama.get("num_ctx") or os.getenv("OLLAMA_NUM_CTX", "32768"))
+    thinking = bool(ollama.get("thinking")) or os.getenv("OLLAMA_THINKING", "false").lower() == "true"
+
+    model = (s.get("model") or "").strip() or os.getenv("MODEL", get_model_value("default", "model", "gemma4:e2b"))
+    stt = (s.get("stt_provider") or "").strip().lower() or (os.getenv("STT_PROVIDER", "echo").strip().lower() or "echo")
+
+    return {
+        "ollama_base_url": base_url,
+        # Ollama context window. The stock default (2048) is far too small for
+        # vision turns — image tokens overflow it and the model hallucinates.
+        "ollama_num_ctx": num_ctx,
+        "ollama_thinking": thinking,
+        "model": model,
+        "stt_provider": stt,
+        "max_searches": int(limits.get("max_searches") or os.getenv("MAX_SEARCHES", "6")),
+        "max_emails": int(limits.get("max_emails") or os.getenv("MAX_EMAILS", "1")),
+        # Runaway safety net only; set very high so legitimate long runs aren't cut off.
+        "max_tools": int(limits.get("max_tools") or os.getenv("MAX_TOOLS", "1000")),
+        "max_tokens": int(limits.get("max_tokens") or os.getenv("MAX_TOKENS", str(get_model_value("default", "max_tokens", 5000)))),
+        "temperature": float(limits.get("temperature") or os.getenv("TEMPERATURE", str(get_model_value("default", "temperature", 0.7)))),
+    }
+
+
 CONFIG = {
     "open_router_override": os.getenv("USE_OPENROUTER_FIRST", "false").lower() == "true",
     "use_provider": configured_provider or (default_remote if use_external_provider_value else "ollama"),
     "use_external_provider": use_external_provider_value,
     "groq_model":       os.getenv("GROQ_MODEL", get_model_value("tool", "model", "openai/gpt-oss-20b")),
-    "ollama_base_url":  os.getenv("OLLAMA_URL", "http://localhost:11434"),
-    "model":            os.getenv("MODEL", get_model_value("default", "model", "gemma4:e2b")),
-    # Ollama context window. Default (2048) is far too small for vision turns:
-    # system prompt + full tool schemas + ~hundreds of image tokens overflow it,
-    # the image tokens get truncated, and the model hallucinates the picture.
-    "ollama_num_ctx":   int(os.getenv("OLLAMA_NUM_CTX", "32768")),
-    "max_searches":     int(os.getenv("MAX_SEARCHES", "6")),
-    "max_emails":       int(os.getenv("MAX_EMAILS", "1")),
-    # Master per-turn tool cap. Set very high so a long, legitimate run (e.g.
-    # many sequential file edits) is never cut off mid-task. It exists only as a
-    # runaway safety net against a stuck model that loops forever; it is not
-    # meant to constrain normal agentic work. Override with MAX_TOOLS if needed.
-    "max_tools":        int(os.getenv("MAX_TOOLS", "1000")),
-    "max_tokens":       int(os.getenv("MAX_TOKENS", str(get_model_value("default", "max_tokens", 5000)))),
-    "temperature":      float(os.getenv("TEMPERATURE", str(get_model_value("default", "temperature", 0.7)))),
     "mcp_server_cmd": os.getenv("MCP_CMD", f"{sys.executable} -m mcp_infra.server"),
-    # Ollama thinking mode — set OLLAMA_THINKING=true to enable for all requests.
-    # Can also be set per-request via request_kwargs["thinking"] = True/False.
-    "ollama_thinking": os.getenv("OLLAMA_THINKING", "false").lower() == "true",
-    # Speech-to-text engine for /stt/stream. "echo" (no network, for testing) or
-    # "azure". Azure also needs AZURE_SPEECH_KEY / AZURE_SPEECH_REGION in .env.
-    "stt_provider": (os.getenv("STT_PROVIDER", "echo").strip().lower() or "echo"),
+    **resolve_runtime_config(),
 }
+
+
+def apply_runtime_config(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Re-resolve the settings-driven runtime values and write them into the live
+    CONFIG dict, so a settings change takes effect on the next turn without a
+    restart. CONFIG is the shared mutable store the agent/provider code reads per
+    call. Returns the keys that were updated."""
+    resolved = resolve_runtime_config(settings)
+    CONFIG.update(resolved)
+    return resolved
+
+
+# ─── Ops / infra knobs (env → default, read once) ───────────────────────────
+# Process-level plumbing (logging, local daemon/server address, MCP sidecar
+# path). NOT user settings — these are env-overridable ops knobs whose defaults
+# are already correct for a shipped bundle, so nothing breaks when no `.env` is
+# present. Centralized here so every env read lives in config.py and there's one
+# place to check what the app reads from the environment.
+
+LOG_DIR = DATA_DIR / "logs"
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(2 * 1024 * 1024)))
+LOG_BACKUPS = int(os.getenv("LOG_BACKUPS", "2"))
+
+# Local server address the dictation daemon calls back to.
+DICTATION_SERVER_HOST = os.getenv("DICTATION_SERVER_HOST", "127.0.0.1")
+DICTATION_SERVER_PORT = os.getenv("DICTATION_SERVER_PORT", "8000")
+
+# MCP external-servers sidecar file (writable data dir so edits survive updates).
+MCP_SERVERS_CONFIG_PATH = Path(os.getenv("MCP_SERVERS_CONFIG", str(DATA_DIR / "mcp_servers.json")))
 # SUMMARY_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"  # using small model for compression tasks
 # SUMMARY_MODEL = "llama-3.1-8b-instant" #deprecated :C
 # SMALL_MODEL = "llama-3.1-8b-instant" #deprecated :C

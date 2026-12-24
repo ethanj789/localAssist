@@ -16,14 +16,27 @@ from stt.base import STTError
 
 
 def test_missing_credentials_raises():
-    p = AzureSTTProvider(key=None, region=None)
+    # Credentials resolve via get_secret: secrets.json → env. Clear both the env
+    # fallback and the secrets file so "missing" genuinely means missing — a dev
+    # .env (loaded at config import) would otherwise supply a real key.
+    import config
+    saved_env = {k: os.environ.pop(k, None) for k in ("AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")}
+    saved_secrets_path = config.SECRETS_PATH
+    config.SECRETS_PATH = config.DATA_DIR / "secrets.__missing__.json"
     try:
-        p.start(lambda t: None, lambda t: None, lambda m: None)
-    except STTError as exc:
-        assert "AZURE_SPEECH_KEY" in str(exc), exc
-        print("ok test_missing_credentials_raises")
-        return
-    raise AssertionError("expected STTError for missing credentials")
+        p = AzureSTTProvider(key=None, region=None)
+        try:
+            p.start(lambda t: None, lambda t: None, lambda m: None)
+        except STTError as exc:
+            assert "AZURE_SPEECH_KEY" in str(exc), exc
+            print("ok test_missing_credentials_raises")
+            return
+        raise AssertionError("expected STTError for missing credentials")
+    finally:
+        config.SECRETS_PATH = saved_secrets_path
+        for k, v in saved_env.items():
+            if v is not None:
+                os.environ[k] = v
 
 
 class _Signal:

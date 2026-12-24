@@ -21,7 +21,6 @@ Layering (so a provider swap later only touches the fetch layer):
   _gnews(query)              — the tool entry point (cached + text-formatted)
   get_news_dashboard(query)  — cached articles as a JSON-friendly list for the UI
 """
-import os
 import json
 import time
 import asyncio
@@ -32,11 +31,9 @@ from pathlib import Path
 import httpx
 from mcp import types
 
-from config import DATA_DIR
+from config import DATA_DIR, get_secret
 
 log = logging.getLogger(__name__)
-
-GNEWS_API_KEY = os.getenv("GNEWS_API_KEY", "")
 
 # ── Persistent cache ───────────────────────────────────────────────────────────
 # A single JSON file at the project root (gitignored). Shape:
@@ -303,6 +300,7 @@ async def get_weather_dashboard(city: str) -> dict:
 
 async def _fetch_news_raw(query: str) -> list[dict]:
     """Raw GNews call. Returns the list of article dicts (possibly empty)."""
+    gnews_api_key = get_secret("GNEWS_API_KEY")
     query_clean = query.strip().lower()
 
     general_categories = {
@@ -319,7 +317,7 @@ async def _fetch_news_raw(query: str) -> list[dict]:
             "category": query_clean if query_clean in general_categories else "general",
             "lang": "en",
             "max": 10,
-            "token": GNEWS_API_KEY,
+            "token": gnews_api_key,
         }
     else:
         url = "https://gnews.io/api/v4/search"
@@ -327,7 +325,7 @@ async def _fetch_news_raw(query: str) -> list[dict]:
             "q": query,
             "lang": "en",
             "max": 10,
-            "token": GNEWS_API_KEY,
+            "token": gnews_api_key,
         }
 
     async with httpx.AsyncClient(timeout=10) as client:

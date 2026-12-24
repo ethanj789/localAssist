@@ -5,12 +5,13 @@ Providers: Tavily (primary), DuckDuckGo (available as alternative).
 import sys
 import json
 import logging
-import os
 
 import requests
 # from ddgs import DDGS
 from tavily import TavilyClient
 from mcp import types
+
+from config import get_secret
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def _tavily_search(query: str, topic: str = "general", time_range: str | None = 
     results (include_answer) — free on a basic search — so our small local model
     gets a pre-digested summary instead of having to distill raw snippets itself.
     Empty string if Tavily returned none."""
-    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+    TAVILY_API_KEY = get_secret("TAVILY_API_KEY")
     # Not setting filter_by_published_date on purpose — it also drops sources with
     # no detectable date, which can lose a fresh article Tavily can't date-parse.
     kwargs: dict = {"max_results": MAX_SEARCH_RESULTS, "topic": topic, "include_answer": True}
@@ -103,7 +104,7 @@ def _tavily_search(query: str, topic: str = "general", time_range: str | None = 
 # ── fetch_webpage ─────────────────────────────────────────────────────────────
 
 async def _fetch_webpage(url: str) -> list[types.TextContent]:
-    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+    TAVILY_API_KEY = get_secret("TAVILY_API_KEY")
     try:
         client = TavilyClient(api_key=TAVILY_API_KEY)
 

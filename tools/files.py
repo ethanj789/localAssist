@@ -17,8 +17,13 @@ log = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-# Path(__file__).parent is tools/, so .parent.parent is the project root
-WORKSPACE_ROOT = (Path(__file__).parent.parent / os.getenv("WORKSPACE", "aiWorkspace")).resolve()
+# Resolved once at import via config (settings → WORKSPACE env → DATA_DIR default,
+# validated through resolve_coding_root). Switching the folder takes effect on
+# restart; the semantic index lives inside the chosen folder, so a new folder
+# gets a fresh index.
+from config import get_workspace_root
+
+WORKSPACE_ROOT = get_workspace_root()
 
 MAX_FILE_LINES = 250
 MAX_SCAN_BYTES = 1_000_000

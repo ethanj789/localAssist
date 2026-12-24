@@ -45,7 +45,6 @@ request.
 """
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,10 +52,11 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 # User-editable config + sidecar: they live in the writable data dir so edits
-# survive updates. CONFIG_PATH stays env-overridable via MCP_SERVERS_CONFIG.
-from config import DATA_DIR
+# survive updates. CONFIG_PATH stays env-overridable via MCP_SERVERS_CONFIG
+# (resolved in config.py, the one place env is read).
+from config import DATA_DIR, MCP_SERVERS_CONFIG_PATH
 
-CONFIG_PATH = Path(os.getenv("MCP_SERVERS_CONFIG", str(DATA_DIR / "mcp_servers.json")))
+CONFIG_PATH = MCP_SERVERS_CONFIG_PATH
 META_PATH = DATA_DIR / "mcp_meta.json"
 
 

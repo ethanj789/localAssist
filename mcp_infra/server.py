@@ -7,7 +7,6 @@ import hf_offline
 
 import asyncio
 import logging
-import os
 import sys
 from logging.handlers import RotatingFileHandler
 
@@ -22,11 +21,13 @@ load_dotenv()
 # the same logs.txt, so it must (a) honor LOG_LEVEL instead of forcing DEBUG,
 # and (b) use the same RotatingFileHandler, or its writes would bypass rotation
 # and grow the file unbounded.
-_log_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+from config import LOG_DIR, LOG_LEVEL, LOG_MAX_BYTES, LOG_BACKUPS
+_log_level = getattr(logging, LOG_LEVEL, logging.INFO)
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 _log_handler = RotatingFileHandler(
-    "logs.txt",
-    maxBytes=int(os.getenv("LOG_MAX_BYTES", str(2 * 1024 * 1024))),
-    backupCount=int(os.getenv("LOG_BACKUPS", "2")),
+    LOG_DIR / "logs.txt",
+    maxBytes=LOG_MAX_BYTES,
+    backupCount=LOG_BACKUPS,
     encoding="utf-8",
 )
 logging.basicConfig(

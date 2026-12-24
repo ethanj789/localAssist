@@ -8,7 +8,6 @@ section.
 from __future__ import annotations
 
 import json
-import os
 
 from config import USER_SETTINGS_PATH as _USER_SETTINGS_PATH
 
@@ -21,9 +20,8 @@ _DEFAULTS = {
 
 
 def server_base_url() -> str:
-    host = os.getenv("DICTATION_SERVER_HOST", "127.0.0.1")
-    port = os.getenv("DICTATION_SERVER_PORT", "8000")
-    return f"http://{host}:{port}"
+    from config import DICTATION_SERVER_HOST, DICTATION_SERVER_PORT
+    return f"http://{DICTATION_SERVER_HOST}:{DICTATION_SERVER_PORT}"
 
 
 def _from_server() -> dict | None:

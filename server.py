@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, save_user_settings
+from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, save_user_settings, apply_runtime_config
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -35,16 +35,16 @@ import json
 from logging.handlers import RotatingFileHandler
 # Default to INFO so the log stays readable (DEBUG dumps per-request payload
 # summaries and stream internals). Set LOG_LEVEL=DEBUG for deep troubleshooting.
-_log_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+from config import LOG_DIR, LOG_LEVEL, LOG_MAX_BYTES, LOG_BACKUPS
+_log_level = getattr(logging, LOG_LEVEL, logging.INFO)
 # Rotating log so it self-caps instead of growing forever: once logs.txt hits
 # ~2 MB it rolls over to logs.txt.1 (and .2), keeping only the most recent
 # entries. No more manual cleanup. Tune via LOG_MAX_BYTES / LOG_BACKUPS.
-_LOG_DIR = DATA_DIR / "logs"
-_LOG_DIR.mkdir(parents=True, exist_ok=True)
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 _log_handler = RotatingFileHandler(
-    _LOG_DIR / "logs.txt",
-    maxBytes=int(os.getenv("LOG_MAX_BYTES", str(2 * 1024 * 1024))),
-    backupCount=int(os.getenv("LOG_BACKUPS", "2")),
+    LOG_DIR / "logs.txt",
+    maxBytes=LOG_MAX_BYTES,
+    backupCount=LOG_BACKUPS,
     encoding="utf-8",
 )
 logging.basicConfig(
@@ -428,6 +428,9 @@ async def read_settings():
 async def write_settings(patch: dict):
     before = get_user_settings()
     merged = save_user_settings(patch)
+    # Push model/STT/Ollama/limit changes into the live CONFIG so they apply on
+    # the next turn without a restart.
+    apply_runtime_config(merged)
     try:
         from dictation.supervisor import reconcile_from_settings
         reconcile_from_settings(before, merged)

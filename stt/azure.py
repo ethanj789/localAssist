@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+from config import get_secret
 
 from .base import STTProvider, STTError, OnPartial, OnFinal, OnError
 
@@ -14,8 +14,8 @@ class AzureSTTProvider(STTProvider):
     """
 
     def __init__(self, key: str | None = None, region: str | None = None) -> None:
-        self._key = key or os.getenv("AZURE_SPEECH_KEY")
-        self._region = region or os.getenv("AZURE_SPEECH_REGION")
+        self._key = key or get_secret("AZURE_SPEECH_KEY")
+        self._region = region or get_secret("AZURE_SPEECH_REGION")
         self._recognizer = None
         self._push_stream = None
 
