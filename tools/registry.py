@@ -275,10 +275,10 @@ async def list_tools() -> list[types.Tool]:
             }
         ),
         types.Tool(
-            name="subagent_search",
+            name="web_subagent",
             description=(
                 "THE WEB ONLY — this worker has NO access to local files. For anything in the "
-                "project (files, code, configs, notes) use subagent_context instead, never this. "
+                "project (files, code, configs, notes) use files_subagent instead, never this. "
                 "Delegate a SINGLE, focused web-research question to a lightweight research "
                 "worker. The worker searches the web on its own and returns a short digest of "
                 "what it found — you get only the digest, not the raw pages, so it keeps your "
@@ -288,7 +288,7 @@ async def list_tools() -> list[types.Tool]:
                 "IMPORTANT — one focus per call. The worker is small and reliably answers ONE "
                 "focused question, but CANNOT synthesize multi-part answers. For a complex or "
                 "multi-part research request, DECOMPOSE it yourself into several simple "
-                "single-focus subagent_search calls (one fact each) and combine the digests in "
+                "single-focus web_subagent calls (one fact each) and combine the digests in "
                 "your own answer — do NOT send one broad multi-part query. "
                 "Prefer recent_events for live news/weather. This worker is read-only: it "
                 "cannot edit files, send email, or call other tools."
@@ -305,11 +305,11 @@ async def list_tools() -> list[types.Tool]:
             }
         ),
         types.Tool(
-            name="subagent_context",
+            name="files_subagent",
             description=(
                 "LOCAL WORKSPACE FILES ONLY — this worker CANNOT access the web or news. For "
                 "anything on the internet (current events, public facts, versions) use "
-                "subagent_search instead, never this. "
+                "web_subagent instead, never this. "
                 "Delegate a SINGLE, focused workspace-gathering task to a lightweight research "
                 "worker. The worker searches and reads local workspace files on its own and "
                 "returns a short digest — you get only the digest, not the raw file dumps, so it "
@@ -320,7 +320,7 @@ async def list_tools() -> list[types.Tool]:
                 "IMPORTANT — one focus per call. The worker is small and reliably answers ONE "
                 "focused task, but CANNOT synthesize multi-part answers. For a complex or "
                 "multi-part request, DECOMPOSE it yourself into several simple single-focus "
-                "subagent_context calls (one thing each) and combine the digests in your own "
+                "files_subagent calls (one thing each) and combine the digests in your own "
                 "answer — do NOT send one broad multi-part task. This worker is read-only: it "
                 "can search and read files but cannot edit them or call other tools. For a file "
                 "you intend to EDIT, read it yourself with read_file first (do not edit based "
@@ -546,7 +546,7 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
         # are intercepted in agent/coding/loop.py as turn terminators. These
         # stubs exist only so the schemas are advertised via list_tools().
         return [types.TextContent(type="text", text="OK (handled by coding agent)")]
-    elif name in ("subagent_search", "subagent_context"):
+    elif name in ("web_subagent", "files_subagent"):
         # Intercepted in agent/loop.py (needs conversation_id + tool_call_id).
         # Dead no-op stub — exists only so the schema is advertised via
         # list_tools(). Mirrors the `plan` stub above.

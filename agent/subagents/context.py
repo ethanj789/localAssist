@@ -1,15 +1,14 @@
 """
-agent/subagents/context.py — the `subagent_context` worker (workspace gathering).
+agent/subagents/context.py — the `files_subagent` worker (workspace gathering).
 
 Bounded granite loop whitelisted to read-only workspace tools (search_workspace,
-read_file, read_skeleton). Unproven relative to subagent_search — granite driving
-a read loop — so the budget is the main guardrail.
+read_file, read_skeleton). The budget is the main guardrail.
 """
 from tools.files import _read_file, _read_code_skeleton, _list_files, _is_glob_pattern, _list_files_by_glob
 from tools.search import _search_semantic
 from .core import run_subagent_loop
 
-AGENT_NAME = "subagent_context"
+AGENT_NAME = "files_subagent"
 
 MAX_ROUNDS = 4
 MAX_TOOL_CALLS = 4

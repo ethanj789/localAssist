@@ -470,9 +470,9 @@ async def _run_tool_loop(
                     event_payload["count"] = email_count + 1
                     event_payload["max"] = max_emails
                     event_payload["label"] = f'drafting email to {args.get("to","NA")}, about {args.get("subject","NA")} ({email_count + 1}/{max_emails})'
-                elif name == "subagent_search":
+                elif name == "web_subagent":
                     event_payload["label"] = f'researching web: "{args.get("query", "")}"'
-                elif name == "subagent_context":
+                elif name == "files_subagent":
                     event_payload["label"] = f'researching workspace: "{args.get("task", "")}"'
                 else:
                     event_payload["label"] = f'{name}: {json.dumps(args)}'

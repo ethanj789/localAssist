@@ -1,5 +1,5 @@
 """
-agent/subagents/search.py — the `subagent_search` worker (web research).
+agent/subagents/search.py — the `web_subagent` worker (web research).
 
 Bounded granite loop whitelisted to the web tools only (web_search, fetch_page).
 """
@@ -7,7 +7,7 @@ from tools.web import _web_search, _fetch_webpage
 from tools.events import _recent_events
 from .core import run_subagent_loop
 
-AGENT_NAME = "subagent_search"
+AGENT_NAME = "web_subagent"
 
 MAX_ROUNDS = 4
 MAX_TOOL_CALLS = 3

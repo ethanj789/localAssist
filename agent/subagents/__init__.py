@@ -2,8 +2,8 @@
 agent/subagents/ — Granite worker subagents.
 
 Router (`run_subagent`) over per-type modules:
-    subagent_search  -> search.py   (web research; proven)
-    subagent_context -> context.py  (workspace gathering; unproven)
+    web_subagent   -> search.py   (web research)
+    files_subagent -> context.py  (workspace gathering)
 
 A package rather than one module to prepare for grouping the in-process
 "streaming tools" (today plan; later + subagents) intercepted in agent/loop.py.

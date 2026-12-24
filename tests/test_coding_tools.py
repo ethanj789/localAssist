@@ -45,7 +45,7 @@ def test_assistant_excludes_coding_only():
     assert coding_only <= set(CODING_TOOL_NAMES)
     # assistant-only tools must not be in the coding roster
     assistant_only = {"recent_events", "draft_email", "save_user_preference",
-                      "subagent_search", "subagent_context", "calculate", "plan"}
+                      "web_subagent", "files_subagent", "calculate", "plan"}
     assert not (assistant_only & set(CODING_TOOL_NAMES)), assistant_only & set(CODING_TOOL_NAMES)
     print("ok test_assistant_excludes_coding_only")
 
