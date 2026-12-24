@@ -22,6 +22,46 @@ log = logging.getLogger(__name__)
 
 app = Server("local-search-mcp")
 
+# One-line descriptions used when the `lean.tools` setting is on. build_ollama_tools
+# substitutes these by name; the full inputSchema is still sent, and the full
+# description is recoverable at runtime via get_tool_info. A tool absent from this
+# map keeps its full description even in lean mode. PLACEHOLDER — tune the copy.
+LEAN_DESCRIPTIONS: dict[str, str] = {
+    "web_tool": "Search the web (action=search) or fetch a URL's text (action=fetch).",
+    "search_workspace": "List/search workspace files by glob or keyword. Start here to discover files.",
+    "read_file": "Read a file's contents (mode=content) or structural outline (mode=skeleton).",
+    "calculate": "Evaluate a math expression and return the result.",
+    "recent_events": "Fetch recent news (infoType=news) or weather (infoType=weather).",
+    "draft_email": "Open a pre-filled Thunderbird compose window.",
+    "save_user_preference": "Store/delete a stable USER preference as key->value (not TODOs/tasks).",
+    "propose_edit": "Propose one file edit/create (replace/delete/insert_before/insert_after/create).",
+    "web_subagent": "Delegate ONE focused web-research question; returns a short digest. Web only.",
+    "files_subagent": "Delegate ONE focused workspace find/summarize task; returns a short digest. Local files only.",
+    "run_command": "Run one PowerShell command in the repo (user-approved). Coding mode only.",
+    "ask_followup": "Ask the user one question when genuinely blocked. Coding mode only; ends the turn.",
+    "attempt_completion": "Signal the task is done with a summary. Coding mode only; ends the turn.",
+    "plan": "Create/update a step-by-step plan for the current task.",
+}
+
+# Lean-only helper: lets the model pull a tool's FULL description back after it
+# saw only the one-liner. Not advertised by list_tools(); build_ollama_tools
+# appends this schema in lean mode, and call_tool handles it.
+GET_TOOL_INFO_TOOL = {
+    "name": "get_tool_info",
+    "description": (
+        "Get the full description of another tool by name. Use this in lean mode when a tool's "
+        "one-line description is not enough to call it correctly — it returns the tool's complete "
+        "documentation and parameter details so you can call it properly."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "The exact name of the tool to look up."}
+        },
+        "required": ["name"],
+    },
+}
+
 
 @app.list_tools()
 async def list_tools() -> list[types.Tool]:
@@ -551,5 +591,38 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
         # Dead no-op stub — exists only so the schema is advertised via
         # list_tools(). Mirrors the `plan` stub above.
         return [types.TextContent(type="text", text="OK (handled by agent)")]
+    elif name == "get_tool_info":
+        # Lean-only helper. Not in list_tools(); build_ollama_tools advertises it
+        # in lean mode. Returns the FULL description + schema of a tool by name.
+        return [types.TextContent(type="text", text=await _get_tool_info(arguments.get("name", "")))]
     else:
-        raise ValueError(f"Unknown tool: {name}")
+        # Rich unknown-tool error: list the real tools so the model can recover
+        # instead of repeating a hallucinated name.
+        known = ", ".join(sorted(await _known_tool_names()))
+        return [types.TextContent(type="text", text=(
+            f"ERROR: no tool named '{name}'. Available tools: {known}. "
+            f"Call get_tool_info with one of these names if you need its full documentation."
+        ))]
+
+
+async def _known_tool_names() -> list[str]:
+    """Names of all dispatchable tools, plus the lean-only get_tool_info helper."""
+    tools = await list_tools()
+    return [t.name for t in tools] + ["get_tool_info"]
+
+
+async def _get_tool_info(tool_name: str) -> str:
+    """Full description + parameter schema for a tool, by name. Powers the
+    get_tool_info helper and the richer errors; reads straight from list_tools()
+    so it never drifts from what is actually advertised."""
+    tool_name = (tool_name or "").strip()
+    if not tool_name:
+        return "get_tool_info needs a 'name'. Pass the exact name of the tool to look up."
+    if tool_name == "get_tool_info":
+        return GET_TOOL_INFO_TOOL["description"]
+    for t in await list_tools():
+        if t.name == tool_name:
+            schema = json.dumps(t.inputSchema, indent=2) if t.inputSchema else "{}"
+            return f"{t.name}\n\n{t.description}\n\nParameters (JSON schema):\n{schema}"
+    known = ", ".join(sorted(await _known_tool_names()))
+    return f"No tool named '{tool_name}'. Available tools: {known}."

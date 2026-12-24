@@ -48,6 +48,7 @@ async def coding_tool_loop(
     model_override: str,
     ollama_thinking: bool,
     root: Path = ROOT_DIR,
+    lean_prompt: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Run the coding agent until attempt_completion / ask_followup / cap, or a
     confirm-required tool (propose_edit / run_command) gates the turn.
@@ -79,7 +80,7 @@ async def coding_tool_loop(
     while True:
         trimmed_history = conversation_history[-MAX_HISTORY:]
         current_settings = get_model_setting("coding", "answer")
-        system = build_coding_system_prompt(root)
+        system = build_coding_system_prompt(root, lean_prompt)
 
         yield _sse("model", json.dumps({"provider": "ollama", "model": CONFIG["model"]}))
 

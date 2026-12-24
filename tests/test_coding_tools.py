@@ -27,16 +27,30 @@ def test_new_schemas_present():
     print("ok test_new_schemas_present")
 
 
+def _mapped(tools, lean=False):
+    return build_ollama_tools(
+        [{"name": n, "description": t.description, "inputSchema": t.inputSchema}
+         for n, t in tools.items()],
+        lean=lean,
+    )
+
+
 def test_coding_roster_exact():
     tools = _all_tools()
-    # build the ollama tools array like a real turn, then filter to coding
-    mapped = build_ollama_tools([
-        {"name": n, "description": t.description, "inputSchema": t.inputSchema}
-        for n, t in tools.items()
-    ])
-    coding = {t["function"]["name"] for t in build_coding_tools(mapped)}
-    assert coding == set(CODING_TOOL_NAMES), coding
+    # Non-lean turn: get_tool_info is a lean-only helper that build_ollama_tools
+    # only appends in lean mode, so it is legitimately absent here.
+    coding = {t["function"]["name"] for t in build_coding_tools(_mapped(tools))}
+    assert coding == set(CODING_TOOL_NAMES) - {"get_tool_info"}, coding
     print("ok test_coding_roster_exact")
+
+
+def test_coding_roster_lean_has_get_tool_info():
+    # Lean turn: get_tool_info is appended and must survive the coding filter.
+    tools = _all_tools()
+    coding = {t["function"]["name"] for t in build_coding_tools(_mapped(tools, lean=True))}
+    assert coding == set(CODING_TOOL_NAMES), coding
+    assert "get_tool_info" in coding
+    print("ok test_coding_roster_lean_has_get_tool_info")
 
 
 def test_assistant_excludes_coding_only():
@@ -53,6 +67,7 @@ def test_assistant_excludes_coding_only():
 def main():
     test_new_schemas_present()
     test_coding_roster_exact()
+    test_coding_roster_lean_has_get_tool_info()
     test_assistant_excludes_coding_only()
     print("\nALL PASS")
 

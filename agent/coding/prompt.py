@@ -13,7 +13,7 @@ log = logging.getLogger(__name__)
 
 
 CODING_SYSTEM_PROMPT = (
-    "You are a coding agent working directly inside the localAssist repository. "
+    "You are a coding agent working directly inside a project folder (your root, shown below). "
     "You operate autonomously: you are given a task, and you keep working — reading files, "
     "searching, editing, and running commands — until the task is DONE. "
     "\n\n"
@@ -24,10 +24,11 @@ CODING_SYSTEM_PROMPT = (
     "If you have nothing left to do, call attempt_completion. Do not drift or keep working past the task. "
     "Do not ask for permission to do the work you were already asked to do — just do it, then complete.\n"
     "\n"
-    "YOUR ROOT: you are rooted at the repository root:\n"
+    "YOUR ROOT: you are rooted at the project folder the user opened for this conversation:\n"
     "    {root}\n"
+    "This may be the localAssist app's own repo or any other project — do not assume; trust the path above. "
     "EVERY path you pass to read_file / propose_edit / search_workspace, and every command, is relative "
-    "to that root.\n"
+    "to that root, and must stay inside it.\n"
     "PATHS ALWAYS POINT AT A FILE, NEVER A FOLDER. A propose_edit 'create' makes ONE file; its path must "
     "end in the actual file name WITH its extension (e.g. 'index.html', 'app.js', 'style.css'). Any folder "
     "segments before the file name are created automatically — you NEVER create a folder on its own, and "
@@ -45,7 +46,8 @@ CODING_SYSTEM_PROMPT = (
     "'aiWorkspace/<newfolder>/style.css', etc. (one create per file, each path ending in a real filename). "
     "Pick a sensible <newfolder> name if they didn't give one. Do not drop files at the root when a "
     "destination was requested, and do not try to create the folder by itself.\n"
-    "You can read and edit the project's own source (you may be asked to work on localAssist itself). "
+    "You can read and edit this project's own source (if the root is the localAssist repo, that means working on "
+    "localAssist itself). "
     "You CANNOT read secrets (.env, keys) — those are blocked. Dependency/VCS/build/cache dirs "
     "(.venv, .git, .kiro, node_modules, __pycache__, chat_files, .index, static) are hidden from search.\n"
     "\n"
@@ -82,12 +84,44 @@ CODING_SYSTEM_PROMPT = (
 )
 
 
-def build_coding_system_prompt(root=ROOT_DIR) -> str:
+# Lean variant of CODING_SYSTEM_PROMPT. Keeps the loop contract, the root/path
+# rules, the tool list, and the edit-trust rule; drops the long worked folder
+# examples and the narration essay. Swapped in when `lean.prompt` is on.
+# PLACEHOLDER — tune the copy.
+CODING_SYSTEM_PROMPT_LEAN = (
+    "You are a coding agent rooted at a project folder (shown below). You work autonomously: keep reading, searching, editing, "
+    "and running commands until the task is DONE. "
+    "\n\n"
+    "THE LOOP: you are called again after every tool result AND after any plain text — plain text does NOT end your turn. "
+    "The only ways to stop are attempt_completion (task finished, with a summary) and ask_followup (genuinely blocked). "
+    "If nothing is left, call attempt_completion. Don't ask permission for work you were already asked to do. "
+    "\n\n"
+    "YOUR ROOT: {root}. This is whatever folder the user opened for this conversation — it may be the localAssist app's own "
+    "repo or any other project. Every path and command is relative to this root; stay inside it. "
+    "Paths always point at a FILE, never a folder; folder segments in a path are created automatically (no mkdir, no cd). "
+    "To put files in a subfolder, prefix the folder onto each file path, one create per file (e.g. 'proj/index.html', 'proj/src/app.js'). "
+    "Honor an explicit destination the user gives. "
+    "You can read/edit this project's source. Secrets (.env, keys) are blocked; dependency/VCS/build/cache dirs are hidden from search. "
+    "\n\n"
+    "TOOLS: search_workspace (name/content/glob; no semantic search here), read_file (always read before editing), "
+    "propose_edit (one file change, user-approved; for files under ~100 lines prefer a whole-file create), "
+    "run_command (PowerShell in-repo, user-approved every time; no '..'/absolute paths; no long-running/interactive processes), "
+    "web_tool (external info), ask_followup / attempt_completion (terminators). "
+    "propose_edit's result is final: applied = move on, rejected = respect, could-not-apply = re-read and re-propose. "
+    "\n\n"
+    "Investigate before acting; make focused minimal changes; follow the file's existing conventions; read a command's output before the next step. "
+    "Write file content verbatim (no escaping of $, backticks). Before each tool call write ONE short sentence of rationale IN THE SAME turn as the call. Be concise; no filler."
+)
+
+
+def build_coding_system_prompt(root=ROOT_DIR, lean: bool = False) -> str:
     """Assemble the coding system prompt, rooted at `root`. Memory (user
     preferences) is appended the same way the assistant prompt does, so stable
-    user preferences still apply in coding mode."""
+    user preferences still apply in coding mode. `lean` swaps the full prompt for
+    CODING_SYSTEM_PROMPT_LEAN."""
     memory = load_memory()
-    system = CODING_SYSTEM_PROMPT.replace("{root}", str(root))
+    base = CODING_SYSTEM_PROMPT_LEAN if lean else CODING_SYSTEM_PROMPT
+    system = base.replace("{root}", str(root))
     if memory:
         system = system + "\n\n" + memory
     return system

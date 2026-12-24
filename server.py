@@ -124,9 +124,11 @@ async def lifespan(app: FastAPI):
     async def _warmup_ollama_kv():
         import httpx
         try:
+            from config import get_lean_flags
+            lean_prompt, lean_tools = get_lean_flags()
             mcp_tools = await mcp.list_tools()
-            system = agent.build_system_prompt()  # no edit log — matches a fresh chat
-            tools = agent.build_ollama_tools(mcp_tools)
+            system = agent.build_system_prompt(lean_prompt)  # no edit log — matches a fresh chat
+            tools = agent.build_ollama_tools(mcp_tools, lean_tools)
             request_kwargs = {
                 "model": CONFIG["model"],
                 "messages": [

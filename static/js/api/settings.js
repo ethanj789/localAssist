@@ -26,28 +26,37 @@ const setOn = (el, on) => el.setAttribute('aria-checked', on ? 'true' : 'false')
 export async function initSettingsPanel() {
   const enabled = document.getElementById('cfg-dictation-enabled');
   const micIcon = document.getElementById('cfg-dictation-mic-icon');
-  if (!enabled && !micIcon) return;
+  const leanPrompt = document.getElementById('cfg-lean-prompt');
+  const leanTools = document.getElementById('cfg-lean-tools');
+  if (!enabled && !micIcon && !leanPrompt && !leanTools) return;
 
   try {
     const s = await fetchSettings();
     const d = (s && s.dictation) || {};
+    const l = (s && s.lean) || {};
     if (enabled) setOn(enabled, !!d.enabled);
     if (micIcon) setOn(micIcon, !!d.show_mic_icon);
+    if (leanPrompt) setOn(leanPrompt, !!l.prompt);
+    if (leanTools) setOn(leanTools, !!l.tools);
   } catch {
     // Leave defaults (off) if the read fails; toggling still works.
   }
 
-  const onToggle = (key, el) => async () => {
+  // `section` is the settings subtree the key lives under (dictation / lean);
+  // the optimistic flip reverts on a failed save.
+  const onToggle = (section, key, el) => async () => {
     const next = !isOn(el);
     setOn(el, next);
     try {
-      await patchSettings({ dictation: { [key]: next } });
+      await patchSettings({ [section]: { [key]: next } });
     } catch {
-      setOn(el, !next); // revert the optimistic flip
+      setOn(el, !next);
       showToast('could not save setting');
     }
   };
 
-  if (enabled) enabled.addEventListener('click', onToggle('enabled', enabled));
-  if (micIcon) micIcon.addEventListener('click', onToggle('show_mic_icon', micIcon));
+  if (enabled) enabled.addEventListener('click', onToggle('dictation', 'enabled', enabled));
+  if (micIcon) micIcon.addEventListener('click', onToggle('dictation', 'show_mic_icon', micIcon));
+  if (leanPrompt) leanPrompt.addEventListener('click', onToggle('lean', 'prompt', leanPrompt));
+  if (leanTools) leanTools.addEventListener('click', onToggle('lean', 'tools', leanTools));
 }

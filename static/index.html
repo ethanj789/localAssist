@@ -163,6 +163,22 @@
         </div>
 
         <div class="settings-group" style="margin-top: 12px;">
+          <div class="section-label">Lean mode</div>
+          <div class="config-group">
+            <div class="config-row config-row--switch">
+              <label id="cfg-lean-prompt-label">lean system prompt</label>
+              <button id="cfg-lean-prompt" class="pill-switch" role="switch"
+                aria-checked="false" aria-labelledby="cfg-lean-prompt-label"></button>
+            </div>
+            <div class="config-row config-row--switch">
+              <label id="cfg-lean-tools-label">lean tool descriptions</label>
+              <button id="cfg-lean-tools" class="pill-switch" role="switch"
+                aria-checked="false" aria-labelledby="cfg-lean-tools-label"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group" style="margin-top: 12px;">
           <div class="section-label">Reindex</div>
           <div class="config-group" style="gap: 6px;">
             <button class="btn btn-reindex" id="btn-reindex-files">re-index files</button>

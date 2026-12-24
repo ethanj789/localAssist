@@ -18,6 +18,10 @@ CODING_TOOL_NAMES = frozenset({
     "run_command",
     "ask_followup",
     "attempt_completion",
+    # Lean-only helper, appended by build_ollama_tools when lean.tools is on.
+    # Present in the roster so it survives the coding filter; absent from the
+    # tools array entirely when lean mode is off, so this is a no-op then.
+    "get_tool_info",
 })
 
 # Coding-mode terminators: calling one of these ENDS the turn.

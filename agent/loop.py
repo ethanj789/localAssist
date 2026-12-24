@@ -37,6 +37,7 @@ async def _run_tool_loop(
     tool_model: str,
     model_override: str,
     ollama_thinking: bool,
+    lean_prompt: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Shared tool loop used by both the live agent turn (``agent_loop``) and
     the resume path (``resume_after_confirmation``).
@@ -100,7 +101,7 @@ async def _run_tool_loop(
             if use_remote_provider:
                 await _maybe_summarize_history(resolved_provider, conversation_history)
 
-            system = build_system_prompt()
+            system = build_system_prompt(lean_prompt)
 
             yield _sse("model", json.dumps({
                 "provider": resolved_provider,

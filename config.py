@@ -218,6 +218,13 @@ USER_SETTINGS_DEFAULTS: dict[str, Any] = {
         "press_delay_ms": 750,
         "drain_ms": 2000,
     },
+    # Trim the system prompt and/or tool descriptions sent to the model. Each
+    # flag swaps in a leaner variant; the warmup and both agent loops must read
+    # the same flags so the primed KV prefix matches the live turn.
+    "lean": {
+        "prompt": False,
+        "tools": False,
+    },
 }
 
 
@@ -268,6 +275,13 @@ def save_user_settings(patch: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         print(f"[config] failed to save user settings {USER_SETTINGS_PATH}: {exc}")
     return validated
+
+
+def get_lean_flags() -> tuple[bool, bool]:
+    """Return (lean_prompt, lean_tools) from user settings. Single read point so
+    the warmup and both agent loops stay in sync on which prefix to build."""
+    lean = get_user_settings().get("lean", {})
+    return bool(lean.get("prompt")), bool(lean.get("tools"))
 
 
 def _normalize_provider(value: Any) -> str | None:

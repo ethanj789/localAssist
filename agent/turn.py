@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import AsyncGenerator
 
-from config import CONFIG, ROOT_DIR
+from config import CONFIG, ROOT_DIR, get_lean_flags
 import llm_provider
 
 from .sse import _sse
@@ -152,8 +152,9 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
         log.info("agent_loop: mcp_tools fetched")
         yield _sse("status", f"got {len(mcp_tools)} tools")
 
-        ollama_tools = build_ollama_tools(mcp_tools)
-        log.info("agent_loop: tools mapped | mode=%s", mode)
+        lean_prompt, lean_tools = get_lean_flags()
+        ollama_tools = build_ollama_tools(mcp_tools, lean_tools)
+        log.info("agent_loop: tools mapped | mode=%s | lean_prompt=%s lean_tools=%s", mode, lean_prompt, lean_tools)
         yield _sse("status", f"calling {resolved_provider}")
 
         if mode == "coding":
@@ -166,6 +167,7 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
                 model_override,
                 ollama_thinking,
                 root=Path(coding_root) if coding_root else ROOT_DIR,
+                lean_prompt=lean_prompt,
             ):
                 yield chunk
         else:
@@ -180,6 +182,7 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
                 tool_model,
                 model_override,
                 ollama_thinking,
+                lean_prompt=lean_prompt,
             ):
                 yield chunk
 
@@ -332,7 +335,8 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
         )
 
         mcp_tools = await mcp.list_tools()
-        ollama_tools = build_ollama_tools(mcp_tools)
+        lean_prompt, lean_tools = get_lean_flags()
+        ollama_tools = build_ollama_tools(mcp_tools, lean_tools)
         yield _sse("status", f"calling {resolved_provider}")
 
         if conv_mode == "coding":
@@ -345,6 +349,7 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
                 "default",
                 False,
                 root=coding_root,
+                lean_prompt=lean_prompt,
             ):
                 yield chunk
         else:
@@ -359,6 +364,7 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
                 tool_model,
                 "default",
                 False,
+                lean_prompt=lean_prompt,
             ):
                 yield chunk
 

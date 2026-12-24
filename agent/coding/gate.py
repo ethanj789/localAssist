@@ -45,6 +45,10 @@ async def run_coding_tool(name: str, args: dict, mcp, root=ROOT_DIR) -> str:
     if name == "web_tool":
         res = await mcp.call_tool("web_tool", args)
         return _text(res)
+    if name == "get_tool_info":
+        # Lean-only helper; pure registry lookup, routed through MCP like web_tool.
+        res = await mcp.call_tool("get_tool_info", args)
+        return _text(res)
     # Any other name should not reach here (roster is filtered), but be safe.
     return f"Tool '{name}' is not available in coding mode."
 
