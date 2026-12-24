@@ -28,6 +28,37 @@ def _ws_url() -> str:
     return f"{base}/stt/stream"
 
 
+def _build_command_handler():
+    """Load the command pipeline once (GLiNER cold start ~11 s) and return an
+    `on_command(text)` that classifies and actuates. On any load failure, fall
+    back to logging the transcript so command mode never crashes the daemon."""
+    import os
+
+    from .command.resolver import load_allowlist
+    from .command.classifier import Classifier
+    from .command.pipeline import Pipeline
+    from .command import actuators
+
+    try:
+        allowlist = load_allowlist()
+        classifier = Classifier(allowlist.permitted_list)
+        ollama_base_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
+        pipeline = Pipeline(classifier, allowlist, ollama_base_url)
+    except Exception as exc:
+        log.error("[daemon] command pipeline unavailable: %s", exc)
+
+        def on_command(text: str) -> None:
+            log.info("[daemon] command transcript (no pipeline): %s", text)
+
+        return on_command
+
+    def on_command(text: str) -> None:
+        for cmd in pipeline.parse(text):
+            actuators.execute(cmd)
+
+    return on_command
+
+
 class CommandSink:
     """Placeholder command-mode sink: no keystroke injection.
 
@@ -161,10 +192,7 @@ def _run_with_ui(settings: dict) -> None:
     bridge.state_changed.connect(lambda s: (model.set_state(s), pill.refresh()))
     bridge.partial_changed.connect(lambda t: (model.set_partial(t), pill.refresh()))
 
-    def on_command(text: str) -> None:
-        # Placeholder seam: the command pipeline (search / app opening / system
-        # model) runs from here. For now, surface the captured transcript.
-        log.info("[daemon] command transcript: %s", text)
+    on_command = _build_command_handler()
 
     sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
     router = _ControllerSink(sinks)
@@ -208,8 +236,7 @@ def _run_headless(settings: dict) -> None:
     async def _main():
         loop = asyncio.get_running_loop()
 
-        def on_command(text: str) -> None:
-            log.info("[daemon] command transcript: %s", text)
+        on_command = _build_command_handler()
 
         sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
         router = _ControllerSink(sinks)
