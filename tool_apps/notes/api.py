@@ -14,6 +14,9 @@ from typing import Any, List, Optional
 
 from tool_apps.notes import recognition_state
 
+from config import DATA_DIR
+from tools.index import NOTES_TEXT_DIR
+
 log = logging.getLogger(__name__)
 
 # ── OCR background task state ─────────────────────────────────────────────────
@@ -22,7 +25,9 @@ OCR_DEBOUNCE_SECS: float = 10.0
 _ocr_tasks: dict[str, asyncio.Task] = {}
 _ocr_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ocr")
 
-OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "aiWorkspace" / "notesAppText"
+# Recognized note text is agent-searchable content → lives in the workspace
+# (follows WORKSPACE_ROOT), not DATA_DIR. Single source of truth with the indexer.
+OUTPUT_DIR = NOTES_TEXT_DIR
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -49,8 +54,7 @@ class MoveFolderRequest(BaseModel):
 
 router = APIRouter()
 
-# Anchor the path to localAssist/tool_apps/notes/data
-WORKSPACE_DIR = Path(__file__).parent / "data"
+WORKSPACE_DIR = DATA_DIR / "notes"
 
 
 def _ocr_output_slug(title: str, page_id: str) -> str:

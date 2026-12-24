@@ -4,7 +4,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-DB_FILE = Path(__file__).parent / "chat_history.db"
+from config import DATA_DIR
+
+DB_FILE = DATA_DIR / "chat_history.db"
 
 def get_db_connection():
     conn = sqlite3.connect(DB_FILE)

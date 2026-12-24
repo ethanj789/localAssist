@@ -47,11 +47,11 @@ import shutil
 import uuid
 from pathlib import Path
 
-from config import ROOT_DIR
+from config import DATA_DIR
 
 log = logging.getLogger(__name__)
 
-FILES_DIR = ROOT_DIR / "chat_files"
+FILES_DIR = DATA_DIR / "chat_files"
 
 # Guard against pathological uploads (~15 MB of base64 ~= 11 MB decoded).
 MAX_B64_CHARS = 20_000_000

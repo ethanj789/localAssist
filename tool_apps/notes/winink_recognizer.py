@@ -34,18 +34,18 @@ from pathlib import Path
 
 from tool_apps.notes import recognition_state
 
+from config import DATA_DIR
+
 log = logging.getLogger(__name__)
 
 # ── Paths ───────────────────────────────────────────────────────────────────────
 
-# tool_apps/notes/winink_recognizer.py  ->  workspace root is three parents up.
+# Read-only bundled asset: the published CLI exe ships with the code.
 _WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
-
-# Stable published exe path (see winink/build.ps1).
 INK_RECOGNIZER_EXE = _WORKSPACE_ROOT / "winink" / "bin" / "InkRecognizer.exe"
 
 # Notes data root — used to resolve meta.json for the title-slug output dir.
-_NOTES_DATA_ROOT = Path(__file__).resolve().parent / "data"
+_NOTES_DATA_ROOT = DATA_DIR / "notes"
 
 # Subprocess timeout (seconds). Recognition is fast; this is just a safety cap.
 _RECOGNIZE_TIMEOUT_SECS = 60.0

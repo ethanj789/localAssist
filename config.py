@@ -9,8 +9,24 @@ from dotenv import load_dotenv
 load_dotenv()
 
 ROOT_DIR = Path(__file__).resolve().parent
-MODEL_SETTINGS_PATH = ROOT_DIR / "model_settings.json"
-USER_SETTINGS_PATH = ROOT_DIR / "user_settings.json"
+
+
+def _data_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        base = Path(os.environ["LOCALAPPDATA"]) / "localAssist"
+    else:
+        base = ROOT_DIR / "user_data"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+# All runtime-writable data lives here (DB, settings, notes, logs, caches).
+# Read-only bundled assets (static/, default model_settings.json) stay under
+# ROOT_DIR / the bundle.
+DATA_DIR = _data_dir()
+
+MODEL_SETTINGS_PATH = ROOT_DIR / "model_settings.json"  # shipped default, read-only
+USER_SETTINGS_PATH = DATA_DIR / "user_settings.json"
 
 
 # Directory names that must never appear anywhere in a coding root — credential
@@ -359,7 +375,7 @@ CODING_KEYWORDS = {
 }
 
 # memory
-MEMORY_FILE = Path(__file__).parent / "aiWorkspace/aiNotes/memory.json"
+MEMORY_FILE = DATA_DIR / "memory.json"
 
 def load_memory() -> str:
     try:

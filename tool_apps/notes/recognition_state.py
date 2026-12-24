@@ -29,10 +29,11 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from config import DATA_DIR
+
 log = logging.getLogger(__name__)
 
-# tool_apps/notes/recognition_state.py -> tool_apps/notes/data
-_DATA_ROOT = Path(__file__).resolve().parent / "data"
+_DATA_ROOT = DATA_DIR / "notes"
 
 _MAP_FILENAME = "_recognition.json"
 

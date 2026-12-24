@@ -110,9 +110,10 @@ def migrate_notes_layout() -> None:
     import shutil
     from tool_apps.notes import recognition_state
 
-    # page_id -> page_type for every live note on disk.
+    # page_id -> page_type for every live note on disk. Reuse the notes app's
+    # own resolved data root so this never drifts from where notes are written.
     live_pages: dict[str, str] = {}
-    notes_data_root = Path(__file__).resolve().parent.parent / "tool_apps" / "notes" / "data"
+    notes_data_root = recognition_state._DATA_ROOT
     for page_type in ("notes", "art"):
         type_dir = notes_data_root / page_type
         if not type_dir.is_dir():

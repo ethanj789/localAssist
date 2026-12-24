@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
-_USER_SETTINGS_PATH = _ROOT / "user_settings.json"
+from config import USER_SETTINGS_PATH as _USER_SETTINGS_PATH
 
 _DEFAULTS = {
     "enabled": False,

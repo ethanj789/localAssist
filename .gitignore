@@ -23,6 +23,8 @@ mcp_meta.json
 mcp_meta.json.tmp
 chat_images/
 chat_files/
+user_data/
+archive_preDATADIR/
 docs/
 .kiro/
 scratch/

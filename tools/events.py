@@ -32,6 +32,8 @@ from pathlib import Path
 import httpx
 from mcp import types
 
+from config import DATA_DIR
+
 log = logging.getLogger(__name__)
 
 GNEWS_API_KEY = os.getenv("GNEWS_API_KEY", "")
@@ -45,7 +47,7 @@ GNEWS_API_KEY = os.getenv("GNEWS_API_KEY", "")
 # Weather entries store the raw wttr.in j1 dict so BOTH the text formatter (tool)
 # and the compact dashboard JSON can be derived from one fetch.
 
-CACHE_PATH = Path(__file__).resolve().parent.parent / "events_cache.json"
+CACHE_PATH = DATA_DIR / "events_cache.json"
 
 WEATHER_TTL = 15 * 60   # 15 minutes
 NEWS_TTL = 60 * 60      # 60 minutes

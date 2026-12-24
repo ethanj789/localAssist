@@ -52,13 +52,12 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-# This module lives in mcp_infra/, but the JSON config/sidecar stay at the repo
-# root (they're user-editable, kept alongside events_cache.json / model_settings
-# .json), so go up one level from this file to find them.
-ROOT_DIR = Path(__file__).resolve().parent.parent
+# User-editable config + sidecar: they live in the writable data dir so edits
+# survive updates. CONFIG_PATH stays env-overridable via MCP_SERVERS_CONFIG.
+from config import DATA_DIR
 
-CONFIG_PATH = Path(os.getenv("MCP_SERVERS_CONFIG", str(ROOT_DIR / "mcp_servers.json")))
-META_PATH = ROOT_DIR / "mcp_meta.json"
+CONFIG_PATH = Path(os.getenv("MCP_SERVERS_CONFIG", str(DATA_DIR / "mcp_servers.json")))
+META_PATH = DATA_DIR / "mcp_meta.json"
 
 
 @dataclass

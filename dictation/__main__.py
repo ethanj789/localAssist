@@ -77,10 +77,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--log", default="INFO", help="log level (default INFO)")
     args = parser.parse_args(argv)
 
-    from pathlib import Path
     from logging.handlers import RotatingFileHandler
 
-    log_path = Path(__file__).resolve().parent.parent / "dictation.log"
+    from config import DATA_DIR
+
+    log_dir = DATA_DIR / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "dictation.log"
     handlers = [
         logging.StreamHandler(sys.stderr),
         RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=1, encoding="utf-8"),
