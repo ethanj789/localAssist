@@ -9,6 +9,7 @@ logs.txt.*
 dictation.log
 dictation.log.*
 user_settings.json
+app_page_allowlist.json
 __pycache__/
 aiWorkspace/
 update.bat
