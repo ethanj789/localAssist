@@ -912,7 +912,13 @@ async def status_stream():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True,         reload_excludes=[
+    from config import IS_FROZEN
+    if IS_FROZEN:
+        # Bundle: no reloader (can't re-import/watch in a frozen app), pass the
+        # app object directly, bind loopback only.
+        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False)
+    else:
+        uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True, reload_excludes=[
             "aiWorkspace/*",     # Matches 'aiWorkspace/simpleHelper.py' 
             "aiWorkspace/*/*",    # Matches files inside nested subfolders if any
             "**/logs.txt",
