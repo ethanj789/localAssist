@@ -6,6 +6,8 @@ import asyncio
 import selectors
 import logging
 
+from config import IS_FROZEN, SUBPROCESS_CREATIONFLAGS, spawn_argv, spawn_env
+
 log = logging.getLogger(__name__)
 
 
@@ -17,11 +19,20 @@ class MCPClient:
         self._msg_id = 0
 
     def start(self):
+        # Frozen: relaunch this exe as the MCP role (the dev `python -m` cmd
+        # string is meaningless when sys.executable is the app binary).
+        if IS_FROZEN:
+            argv = spawn_argv("mcp", "mcp_infra.server")
+            env = spawn_env("mcp")
+        else:
+            argv, env = self.cmd, None
         self._proc = subprocess.Popen(
-            self.cmd,
+            argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=sys.stderr,
+            env=env,
+            creationflags=SUBPROCESS_CREATIONFLAGS,
         )
         init_id = self._next_id()
 

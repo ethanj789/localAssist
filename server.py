@@ -1,9 +1,24 @@
+import os
+import sys
+
+# Role dispatch (frozen builds): this one exe is re-launched with
+# LOCALASSIST_ROLE set to run a helper process instead of the server. Must run
+# before the server's heavy imports/boot so a helper doesn't drag in the app.
+_role = os.environ.get("LOCALASSIST_ROLE")
+if _role == "mcp":
+    import asyncio
+    from mcp_infra.server import main as _mcp_main
+    asyncio.run(_mcp_main())
+    sys.exit()
+elif _role == "dictation":
+    from dictation.__main__ import main as _dictation_main
+    _dictation_main()
+    sys.exit()
+
 import hf_offline  
 
 import asyncio
 import datetime
-import os
-import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path

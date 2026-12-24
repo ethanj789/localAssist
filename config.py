@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from typing import Any
 
@@ -425,11 +426,42 @@ def resolve_runtime_config(settings: dict[str, Any] | None = None) -> dict[str, 
     }
 
 
+# ─── Subprocess re-entrancy (frozen builds) ─────────────────────────────────
+# In a PyInstaller bundle sys.executable is the app .exe, not a Python
+# interpreter, so `<exe> -m some.module` is meaningless. Instead we re-launch
+# the same .exe with LOCALASSIST_ROLE set, and the entry script (server.py)
+# dispatches on it before booting the server. In dev we keep today's
+# `python -m module` form.
+IS_FROZEN = getattr(sys, "frozen", False)
+
+
+def spawn_env(role: str) -> dict[str, str]:
+    """Environment for a role-flagged child (frozen) relaunch of this exe."""
+    return {**os.environ, "LOCALASSIST_ROLE": role}
+
+
+def spawn_argv(role: str, module: str) -> list[str]:
+    """Argv to spawn a helper process: the role-flagged exe when frozen, else
+    `python -m <module>` for dev."""
+    if IS_FROZEN:
+        return [sys.executable]
+    return [sys.executable, "-m", module]
+
+
+# Keep helper child console windows from flashing on Windows frozen builds.
+# 0 is a no-op flag on non-Windows / when the attribute is absent.
+SUBPROCESS_CREATIONFLAGS = (
+    getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_FROZEN else 0
+)
+
+
 CONFIG = {
     "open_router_override": os.getenv("USE_OPENROUTER_FIRST", "false").lower() == "true",
     "use_provider": configured_provider or (default_remote if use_external_provider_value else "ollama"),
     "use_external_provider": use_external_provider_value,
     "groq_model":       os.getenv("GROQ_MODEL", get_model_value("tool", "model", "openai/gpt-oss-20b")),
+    # Dev: `python -m mcp_infra.server`. Frozen: handled by MCPClient relaunching
+    # the exe with LOCALASSIST_ROLE=mcp (MCP_CMD env override still wins if set).
     "mcp_server_cmd": os.getenv("MCP_CMD", f"{sys.executable} -m mcp_infra.server"),
     **resolve_runtime_config(),
 }

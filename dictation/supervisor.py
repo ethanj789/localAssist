@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import sys
 import threading
 from pathlib import Path
+
+from config import DATA_DIR, IS_FROZEN, SUBPROCESS_CREATIONFLAGS, spawn_argv, spawn_env
 
 log = logging.getLogger(__name__)
 
@@ -24,9 +25,15 @@ _spawn = None
 
 
 def _default_spawn() -> subprocess.Popen:
+    # Frozen: relaunch this exe as the dictation role; the repo root won't exist
+    # in a bundle, so run from DATA_DIR. Dev: `python -m dictation` from the repo.
+    env = spawn_env("dictation") if IS_FROZEN else None
+    cwd = str(DATA_DIR) if IS_FROZEN else str(_ROOT)
     return subprocess.Popen(
-        [sys.executable, "-m", "dictation"],
-        cwd=str(_ROOT),
+        spawn_argv("dictation", "dictation"),
+        cwd=cwd,
+        env=env,
+        creationflags=SUBPROCESS_CREATIONFLAGS,
     )
 
 
