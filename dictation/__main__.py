@@ -9,6 +9,8 @@ hotkey, against a running server.
 """
 from __future__ import annotations
 
+import hf_offline 
+
 import argparse
 import asyncio
 import logging

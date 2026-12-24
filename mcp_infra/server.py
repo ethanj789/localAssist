@@ -3,6 +3,8 @@ mcp_infra/server.py — local MCP server entry point.
 Configures logging, imports the tool registry, and runs the stdio transport.
 Spawned as a subprocess via CONFIG["mcp_server_cmd"] (python -m mcp_infra.server).
 """
+import hf_offline 
+
 import asyncio
 import logging
 import os

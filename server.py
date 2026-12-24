@@ -1,3 +1,5 @@
+import hf_offline  
+
 import asyncio
 import datetime
 import os
