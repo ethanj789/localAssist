@@ -489,6 +489,20 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(2 * 1024 * 1024)))
 LOG_BACKUPS = int(os.getenv("LOG_BACKUPS", "2"))
 
+
+def ensure_std_streams(filename: str) -> None:
+    """In a windowed build sys.stdout/stderr are None, so any print() or a
+    StreamHandler write raises. Redirect the missing stream(s) to a log file so
+    stray writes are captured instead of crashing. No-op when a console exists."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    stream = open(LOG_DIR / filename, "a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
 # Local server address the dictation daemon calls back to.
 DICTATION_SERVER_HOST = os.getenv("DICTATION_SERVER_HOST", "127.0.0.1")
 DICTATION_SERVER_PORT = os.getenv("DICTATION_SERVER_PORT", "8000")

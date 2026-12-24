@@ -72,6 +72,11 @@ logging.getLogger("watchfiles").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
+# Windowed (no-console) builds have stdout/stderr == None; any print/StreamHandler
+# write would crash. Point them at a log file before anything writes.
+from config import ensure_std_streams
+ensure_std_streams("server.out")
+
 
 STARTUP_TOKEN = str(uuid.uuid4())
 # The aggregator wraps the unchanged local MCPClient (hand-rolled stdio subprocess
@@ -88,9 +93,9 @@ mcp = MCPAggregator(MCPClient(CONFIG["mcp_server_cmd"]))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("[db] Initializing database...")
+    logging.info("[db] Initializing database...")
     db.init_db()
-    print("[db] Cleaning up old conversations...")
+    logging.info("[db] Cleaning up old conversations...")
     db.cleanup_old_conversations()
     # Sweep stale weather/news cache entries so one-off agent news queries don't
     # pile up in events_cache.json across restarts.
@@ -98,7 +103,7 @@ async def lifespan(app: FastAPI):
         from tools import events
         pruned = events.prune_stale_cache()
         if pruned:
-            print(f"[events] Pruned {pruned} stale cache entr{'y' if pruned == 1 else 'ies'}.")
+            logging.info(f"[events] Pruned {pruned} stale cache entr{'y' if pruned == 1 else 'ies'}.")
     except Exception as exc:
         logging.warning(f"[events] Cache prune failed (non-fatal): {exc}")
     # Starts the local MCP client AND connects external MCP servers (startup and
@@ -107,9 +112,9 @@ async def lifespan(app: FastAPI):
     try:
         _ext = mcp.external_status()
         _ext_enabled = [s["name"] for s in _ext if s.get("enabled")]
-        print(f"[server] MCP started | local + external({len(_ext_enabled)}): {_ext_enabled} | model={CONFIG['model']} | use_provider={CONFIG.get('use_provider')} | cloud model={CONFIG.get('groq_model')}")
+        logging.info(f"[server] MCP started | local + external({len(_ext_enabled)}): {_ext_enabled} | model={CONFIG['model']} | use_provider={CONFIG.get('use_provider')} | cloud model={CONFIG.get('groq_model')}")
     except Exception:
-        print(f"[server] MCP started | model={CONFIG['model']} | use_provider={CONFIG.get('use_provider')} | cloud model={CONFIG.get('groq_model')}")
+        logging.info(f"[server] MCP started | model={CONFIG['model']} | use_provider={CONFIG.get('use_provider')} | cloud model={CONFIG.get('groq_model')}")
 
     # Kick off a full index build in the background so pre-existing workspace
     # files are indexed and manifest.json is written without blocking startup.
@@ -117,7 +122,7 @@ async def lifespan(app: FastAPI):
         try:
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, build_index)
-            print("[index] Startup index build complete.")
+            logging.info("[index] Startup index build complete.")
         except Exception as exc:
             logging.error(f"[index] Startup index build failed: {exc}")
 
@@ -126,7 +131,7 @@ async def lifespan(app: FastAPI):
             from tool_apps.notes.api import backfill_ocr_for_existing_pages
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, backfill_ocr_for_existing_pages)
-            print("[ink] Startup Ink recognition backfill complete.")
+            logging.info("[ink] Startup Ink recognition backfill complete.")
         except Exception as exc:
             logging.error(f"[ink] Startup Ink recognition backfill failed: {exc}")
 
@@ -163,7 +168,7 @@ async def lifespan(app: FastAPI):
                     f"{CONFIG['ollama_base_url']}/api/chat", json=payload
                 )
                 resp.raise_for_status()
-                print(f"[warmup] Ollama KV cache primed (system + {len(tools)} tools).")
+                logging.info(f"[warmup] Ollama KV cache primed (system + {len(tools)} tools).")
         except Exception as exc:
             logging.warning(f"[warmup] Ollama KV warm-up failed (non-fatal): {exc}")
 

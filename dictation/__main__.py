@@ -79,7 +79,10 @@ def main(argv: list[str] | None = None) -> None:
 
     from logging.handlers import RotatingFileHandler
 
-    from config import DATA_DIR
+    from config import DATA_DIR, ensure_std_streams
+
+    # Windowed build: stderr is None, so a StreamHandler on it would crash.
+    ensure_std_streams("dictation.out")
 
     log_dir = DATA_DIR / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
