@@ -94,10 +94,7 @@
         <span class="arrow-icon" id="settings-arrow">▸</span>
       </button>
       <div class="settings-content" id="settings-content" style="display: none;">
-        <!-- Provider / thinking state is driven by the chips in the chat input bar.
-             These hidden inputs are the backing state the chips read/write and
-             that applyConfig() persists to /config. -->
-        <input id="cfg-use-cloud" type="checkbox" hidden>
+        <!-- Thinking state is driven by the chip in the chat input bar. -->
         <input id="cfg-ollama-thinking" type="checkbox" hidden>
 
         <div class="settings-group">
@@ -311,9 +308,6 @@
               </div>
             </div>
           </div>
-          <button class="chip-toggle" id="chip-cloud-toggle" title="Toggle cloud/local model">
-            <span class="chip-icon">☁️</span> <span id="cloud-chip-label">Local</span>
-          </button>
           <div class="chip-select" id="ollama-model-select-wrapper">
             <button class="chip-trigger" id="ollama-model-trigger" title="Local model">
               <span class="chip-icon">🖥</span> <span id="ollama-model-label">gemma4:e2b</span>
@@ -332,18 +326,7 @@
             </div>
             <input type="hidden" id="cfg-model" value="gemma4:e2b">
           </div>
-          <div class="chip-select" id="model-select-wrapper" style="display:none;">
-            <button class="chip-trigger" id="model-select-trigger" title="Response mode">
-              <span class="chip-icon">⚡</span> Default
-            </button>
-            <div class="chip-dropdown" id="model-select-options">
-              <div class="chip-option active" data-value="default"><span class="chip-opt-icon">⚡</span> Default</div>
-              <div class="chip-option" data-value="coding"><span class="chip-opt-icon">🧑‍💻</span> Coding</div>
-              <div class="chip-option" data-value="thinking"><span class="chip-opt-icon">🧠</span> Thinking</div>
-            </div>
-            <input type="hidden" id="model-selector" value="default">
-          </div>
-          <button class="chip-toggle" id="chip-thinking-toggle" title="Enable extended thinking (local only)" style="display:none;">
+          <button class="chip-toggle" id="chip-thinking-toggle" title="Enable extended thinking">
             <span class="chip-icon">💭</span> Think
           </button>
           <button class="chip-toggle" id="chip-auto-approve-toggle" title="Auto-approve proposed edits for this chat (resets off each session)">

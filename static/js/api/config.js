@@ -1,62 +1,6 @@
 import { API } from '../constants.js';
 import { setStatus, showToast } from '../utils/dom.js';
 
-export let currentUseProvider = 'ollama';
-
-// Whether provider switching is currently locked (i.e. a chat is active).
-export let providerLocked = false;
-
-/**
- * Reflect a provider ("ollama" | "openrouter" | "groq") in the UI toggles
- * without hitting the backend. Used both on load (default local) and when
- * resuming a conversation with a stored provider.
- */
-export function reflectProvider(provider) {
-    const isCloud = provider !== 'ollama';
-    const useCloudEl = document.getElementById('cfg-use-cloud');
-    if (useCloudEl) useCloudEl.checked = isCloud;
-    currentUseProvider = provider;
-    syncThinkingRowVisibility(isCloud);
-}
-
-/**
- * Lock or unlock provider switching. Once a conversation is active we don't
- * allow changing the provider — the backend pins each conversation to the
- * provider it was created with, so switching mid-chat is meaningless (and used
- * to wipe history). Locking disables the cloud chip + the sidebar checkbox.
- */
-export function setProviderLocked(locked) {
-    providerLocked = locked;
-    const cloudChip = document.getElementById('chip-cloud-toggle');
-    const useCloudEl = document.getElementById('cfg-use-cloud');
-    if (cloudChip) {
-        cloudChip.classList.toggle('disabled', locked);
-        cloudChip.setAttribute('aria-disabled', locked ? 'true' : 'false');
-        cloudChip.title = locked
-            ? 'Provider is locked for this chat — start a new chat to switch'
-            : 'Toggle cloud/local model';
-    }
-    if (useCloudEl) useCloudEl.disabled = locked;
-}
-
-function syncThinkingRowVisibility(isCloud) {
-    const row = document.getElementById('ollama-thinking-row');
-    if (row) row.style.display = isCloud ? 'none' : 'flex';
-    // Sync chip toggles in the input bar
-    const thinkingChip = document.getElementById('chip-thinking-toggle');
-    if (thinkingChip) thinkingChip.style.display = isCloud ? 'none' : 'inline-flex';
-    const ollamaModelChip = document.getElementById('ollama-model-select-wrapper');
-    if (ollamaModelChip) ollamaModelChip.style.display = isCloud ? 'none' : '';
-    const modeSelector = document.getElementById('model-select-wrapper');
-    if (modeSelector) modeSelector.style.display = isCloud ? '' : 'none';
-    const cloudChip = document.getElementById('chip-cloud-toggle');
-    const cloudLabel = document.getElementById('cloud-chip-label');
-    if (cloudChip) {
-        cloudChip.classList.toggle('active', isCloud);
-        if (cloudLabel) cloudLabel.textContent = isCloud ? 'Cloud' : 'Local';
-    }
-}
-
 export async function loadConfig() {
     try {
         const r = await fetch(`${API}/config`);
@@ -112,11 +56,9 @@ export async function loadConfig() {
 
         setStatus(true, 'connected');
 
-        // Always open in Local mode regardless of the backend's persisted global
-        // provider. The user opens a fresh (empty) chat on load, and switching
-        // to an old chat resolves that chat's own stored provider. Push the
-        // Local default to the backend so a first message starts local.
-        reflectProvider('ollama');
+        // Keep the backend's global provider pinned to local. The cloud path
+        // is no longer exposed in the UI; the backend routing still exists but
+        // every turn runs on Ollama.
         if ((cfg.use_provider || 'ollama') !== 'ollama') {
             try {
                 await fetch(`${API}/config`, {
@@ -124,17 +66,7 @@ export async function loadConfig() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ use_provider: 'ollama' }),
                 });
-            } catch { /* non-fatal — UI still shows Local */ }
-        }
-
-        const useCloudEl = document.getElementById('cfg-use-cloud');
-
-        // Wire the cloud toggle to show/hide the thinking row live (no apply needed)
-        if (useCloudEl && !useCloudEl._thinkingListenerBound) {
-            useCloudEl._thinkingListenerBound = true;
-            useCloudEl.addEventListener('change', () => {
-                syncThinkingRowVisibility(useCloudEl.checked);
-            });
+            } catch { /* non-fatal */ }
         }
     } catch (err) {
         setStatus(false, 'server offline');
@@ -142,23 +74,8 @@ export async function loadConfig() {
 }
 
 export async function applyConfig() {
-    const useCloud = document.getElementById('cfg-use-cloud').checked;
-    const nextProvider = useCloud ? 'openrouter' : 'ollama';
-    const providerChanged = nextProvider !== currentUseProvider;
-
-    // Once a chat is active the provider is pinned to that conversation. Block
-    // switching instead of wiping history — the user must start a new chat.
-    if (providerChanged && providerLocked) {
-        reflectProvider(currentUseProvider); // revert the toggle
-        showToast('Provider is locked for this chat — start a new chat to switch');
-        return;
-    }
-
-    // The backend derives use_external_provider from use_provider, so we only
-    // need to send model + use_provider.
     const updates = {
         model: document.getElementById('cfg-model').value.trim(),
-        use_provider: nextProvider,
     };
 
     try {
@@ -170,7 +87,6 @@ export async function applyConfig() {
         if (!r.ok) throw new Error('failed to apply config');
 
         showToast('config applied');
-        currentUseProvider = updates.use_provider;
     } catch (err) {
         showToast('failed to apply config');
     }

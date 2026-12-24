@@ -1,7 +1,7 @@
 import { API } from './constants.js';
 import { showToast, scrollToBottom, escHtml } from './utils/dom.js';
 import { initThemes } from './ui/theme.js';
-import { loadConfig, applyConfig, bindReindexButtons, reflectProvider, setProviderLocked, providerLocked } from './api/config.js';
+import { loadConfig, applyConfig, bindReindexButtons } from './api/config.js';
 import { bindMcpPanel } from './api/mcp.js';
 import { initSettingsPanel } from './api/settings.js';
 import {
@@ -54,9 +54,8 @@ async function init() {
     // Hook up custom events
     document.addEventListener('conversations-updated', loadConversations);
     document.addEventListener('conversation-id-updated', (e) => {
-        // A message just created/continued a conversation — pin the provider
-        // and the agent mode so neither can be switched mid-chat.
-        setProviderLocked(true);
+        // A message just created/continued a conversation — pin the agent mode
+        // so it can't be switched mid-chat.
         setModeLocked(true);
         loadConversations();
     });
@@ -180,9 +179,6 @@ function bindButtons() {
     const newChatBtn = document.getElementById('new-chat-btn');
     if (newChatBtn) newChatBtn.addEventListener('click', startNewChat);
 
-    // Ollama think toggle — now lives as a sidebar checkbox (#cfg-ollama-thinking)
-    // Visibility is managed by config.js syncThinkingRowVisibility()
-
     const menuToggle = document.querySelector('.menu-toggle');
     const aside = document.querySelector('aside');
     const overlay = document.getElementById('sidebar-overlay');
@@ -213,38 +209,6 @@ function bindButtons() {
 }
 
 function initCustomSelect() {
-    const wrapper = document.getElementById('model-select-wrapper');
-    const trigger = document.getElementById('model-select-trigger');
-    const options = wrapper ? wrapper.querySelectorAll('.chip-option') : [];
-    const hiddenInput = document.getElementById('model-selector');
-
-    if (!wrapper || !trigger) return;
-
-    trigger.addEventListener('click', (e) => {
-        e.stopPropagation();
-        wrapper.classList.toggle('open');
-    });
-
-    options.forEach(opt => {
-        opt.addEventListener('click', () => {
-            const val = opt.getAttribute('data-value');
-            const icon = opt.querySelector('.chip-opt-icon')?.textContent || '⚡';
-            const label = opt.textContent.trim();
-
-            hiddenInput.value = val;
-            trigger.innerHTML = `<span class="chip-icon">${icon}</span> ${label}`;
-
-            options.forEach(o => o.classList.remove('active'));
-            opt.classList.add('active');
-
-            wrapper.classList.remove('open');
-        });
-    });
-
-    document.addEventListener('click', () => {
-        wrapper.classList.remove('open');
-    });
-
     // ── Ollama model chip-select ──
     const ollamaWrapper = document.getElementById('ollama-model-select-wrapper');
     const ollamaTrigger = document.getElementById('ollama-model-trigger');
@@ -316,33 +280,7 @@ function initCustomSelect() {
         });
     }
 
-    // Cloud chip toggle
-    const cloudChip = document.getElementById('chip-cloud-toggle');
-    const cloudLabel = document.getElementById('cloud-chip-label');
     const thinkingChip = document.getElementById('chip-thinking-toggle');
-    const ollamaModelChip = document.getElementById('ollama-model-select-wrapper');
-    const modeSelector = document.getElementById('model-select-wrapper');
-
-    if (cloudChip) {
-        cloudChip.addEventListener('click', () => {
-            if (providerLocked) {
-                showToast('Provider is locked for this chat — start a new chat to switch');
-                return;
-            }
-            const cfgCloud = document.getElementById('cfg-use-cloud');
-            const isNowCloud = !cfgCloud.checked;
-            cfgCloud.checked = isNowCloud;
-            cloudChip.classList.toggle('active', isNowCloud);
-            cloudLabel.textContent = isNowCloud ? 'Cloud' : 'Local';
-            // Show/hide thinking chip and ollama model selector (only for local)
-            if (thinkingChip) thinkingChip.style.display = isNowCloud ? 'none' : 'inline-flex';
-            if (ollamaModelChip) ollamaModelChip.style.display = isNowCloud ? 'none' : '';
-            // Show/hide mode selector (only for cloud)
-            if (modeSelector) modeSelector.style.display = isNowCloud ? '' : 'none';
-            // Auto-apply provider change
-            applyConfig();
-        });
-    }
 
     if (thinkingChip) {
         thinkingChip.addEventListener('click', () => {
@@ -656,13 +594,6 @@ async function selectConversation(id) {
         const details = await getConversationDetails(id);
         setCurrentConversationId(id);
 
-        // Pin the UI to whichever provider this conversation was created with,
-        // and lock switching. The backend already routes this conversation to
-        // its stored provider regardless of the global toggle.
-        const convProvider = details.conversation?.provider || 'ollama';
-        reflectProvider(convProvider);
-        setProviderLocked(true);
-
         // Pin the UI to the conversation's stored agent mode, locked (the
         // backend ignores a mismatched request mode for an existing chat).
         const convMode = details.conversation?.mode || 'assistant';
@@ -934,10 +865,6 @@ function startNewChat(showNotification = true) {
     document.querySelectorAll('.conversation-item').forEach(item => {
         item.classList.remove('active');
     });
-
-    // Fresh chat: unlock provider switching and reset to Local default.
-    setProviderLocked(false);
-    reflectProvider('ollama');
 
     // Fresh chat: unlock mode switching and reset to Assistant.
     setModeLocked(false);

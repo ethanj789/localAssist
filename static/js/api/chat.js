@@ -122,9 +122,6 @@ export async function sendMessage(customText = null) {
     // files_prepared event can upgrade this turn's optimistic file chips.
     const { state, cursor } = createAssistantStream({ userDiv });
 
-    const modelSelector = document.getElementById('model-selector');
-    const model = modelSelector ? modelSelector.value : 'default';
-
     const thinkEl = document.getElementById('cfg-ollama-thinking');
     const ollamaThinking = thinkEl ? thinkEl.checked : false;
 
@@ -143,13 +140,12 @@ export async function sendMessage(customText = null) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 message: text,
-                model: model,
                 conversation_id: currentConversationId,
                 ollama_thinking: ollamaThinking,
                 attachments: outgoing,
                 mode: agentMode,
                 coding_root: codingRoot,
-                provider: document.getElementById('cfg-use-cloud')?.checked ? 'openrouter' : 'ollama',
+                provider: 'ollama',
             }),
             signal,
         });
