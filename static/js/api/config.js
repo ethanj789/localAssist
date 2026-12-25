@@ -79,7 +79,8 @@ export async function applyConfig() {
     };
 
     try {
-        const r = await fetch(`${API}/config`, {
+        // Saved to user_settings.json so a later settings save can't revert it.
+        const r = await fetch(`${API}/api/settings`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(updates),

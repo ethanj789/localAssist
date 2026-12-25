@@ -345,6 +345,64 @@ def get_secret(name: str) -> str:
     return ""
 
 
+SECRET_NAMES = ("TAVILY_API_KEY", "GNEWS_API_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")
+
+ALLOWLIST_PATH = DATA_DIR / "app_page_allowlist.json"
+ALLOWLIST_DEFAULTS = {
+    "apps": {},
+    "sites": {
+        "youtube": "https://youtube.com",
+        "twitch": "https://twitch.tv",
+        "reddit": "https://reddit.com",
+        "github": "https://github.com",
+    },
+}
+
+
+def ensure_data_files() -> None:
+    """Create the user-editable files that are missing. Never overwrites."""
+    for path, content in (
+        (USER_SETTINGS_PATH, USER_SETTINGS_DEFAULTS),
+        (SECRETS_PATH, dict.fromkeys(SECRET_NAMES, "")),
+        (ALLOWLIST_PATH, ALLOWLIST_DEFAULTS),
+    ):
+        try:
+            with path.open("x", encoding="utf-8") as fh:
+                json.dump(content, fh, indent=4)
+        except FileExistsError:
+            pass
+
+
+def write_json(path: Path, data: Any) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def get_secret_status() -> dict[str, bool]:
+    return {name: bool(get_secret(name)) for name in SECRET_NAMES}
+
+
+def save_secrets(patch: dict[str, str]) -> None:
+    """Set the given keys ("" clears). Raises ValueError on an unreadable file
+    so the keys already in it aren't wiped."""
+    data = json.loads(SECRETS_PATH.read_text(encoding="utf-8")) if SECRETS_PATH.exists() else {}
+    if not isinstance(data, dict):
+        raise ValueError("secrets.json is not a JSON object")
+    data.update({k: v.strip() for k, v in patch.items() if k in SECRET_NAMES})
+    write_json(SECRETS_PATH, data)
+
+
+def is_valid_workspace(raw: str) -> bool:
+    p = Path(raw.strip()).expanduser()
+    if not p.is_absolute() or not p.is_dir():
+        return False
+    resolved = resolve_coding_root(raw)
+    if resolved != p.resolve():
+        return False
+    return not (IS_FROZEN and resolved.is_relative_to(ROOT_DIR))
+
+
 def get_lean_flags() -> tuple[bool, bool]:
     """Return (lean_prompt, lean_tools) from user settings. Single read point so
     the warmup and both agent loops stay in sync on which prefix to build."""
@@ -362,7 +420,10 @@ def get_workspace_root() -> Path:
     validator's is_dir() check passes on a fresh install."""
     picked = get_user_settings().get("workspace_path")
     if isinstance(picked, str) and picked.strip():
-        return resolve_coding_root(picked)
+        root = resolve_coding_root(picked)
+        # In the exe ROOT_DIR is the bundle, which must never become the workspace.
+        if not (IS_FROZEN and root == ROOT_DIR):
+            return root
 
     env_ws = os.getenv("WORKSPACE")
     if env_ws and env_ws.strip():

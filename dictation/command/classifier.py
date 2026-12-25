@@ -39,12 +39,10 @@ class Classifier:
         log.info("[classifier] loaded %s (%d permitted names)", _MODEL_ID, len(self._permitted))
 
     def classify(self, transcript: str) -> Classification:
-        schema = (
-            self._model.create_schema()
-            .classification(INTENT, _INTENT_LABELS)
-            .classification(TARGET, self._permitted, multi_label=True,
-                            cls_threshold=_TARGET_FLOOR, top_k=_TARGET_TOP_K)
-        )
+        schema = self._model.create_schema().classification(INTENT, _INTENT_LABELS)
+        if self._permitted:  # gliner2 crashes on an empty label list
+            schema = schema.classification(TARGET, self._permitted, multi_label=True,
+                                           cls_threshold=_TARGET_FLOOR, top_k=_TARGET_TOP_K)
         result = self._model.extract(
             transcript, schema,
             threshold=_EXTRACT_THRESHOLD, include_confidence=True,

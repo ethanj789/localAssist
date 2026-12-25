@@ -11,12 +11,10 @@ import json
 import logging
 from pathlib import Path
 
-from config import DATA_DIR
+from config import ALLOWLIST_PATH
 
 log = logging.getLogger(__name__)
 
-# User-curated config (will get a UI later) — lives in the writable data dir.
-_ALLOWLIST_PATH = DATA_DIR / "app_page_allowlist.json"
 
 
 class Allowlist:
@@ -46,7 +44,7 @@ class Allowlist:
 
 
 def load_allowlist(path: Path | None = None) -> Allowlist:
-    path = path or _ALLOWLIST_PATH
+    path = path or ALLOWLIST_PATH
     if not path.exists():
         log.warning("[resolver] no allowlist at %s — app/page commands disabled until set", path)
         return Allowlist({}, {})

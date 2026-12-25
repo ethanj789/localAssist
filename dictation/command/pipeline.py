@@ -33,6 +33,9 @@ class Pipeline:
 
         c = self._classifier.classify(transcript)
 
+        if c.intent != "web-search" and not self._allowlist.permitted_list:
+            log.warning("[pipeline] no apps or sites set up: %r", transcript)
+            return []
         if c.intent != "web-search" and c.targets:
             commands = [cmd for name, _ in c.targets
                         if (cmd := self._to_command(name)) is not None]

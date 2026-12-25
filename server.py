@@ -28,12 +28,13 @@ from pathlib import Path
 
 import logging
 from fastapi import FastAPI, UploadFile, File, HTTPException, WebSocket
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, save_user_settings, apply_runtime_config
+from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, ensure_data_files
+from local_guard import LocalGuard
+import settings_api
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -93,6 +94,7 @@ mcp = MCPAggregator(MCPClient(CONFIG["mcp_server_cmd"]))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    ensure_data_files()
     logging.info("[db] Initializing database...")
     db.init_db()
     logging.info("[db] Cleaning up old conversations...")
@@ -193,12 +195,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Local MCP Search Agent", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(LocalGuard)
+app.include_router(settings_api.router)
 
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static"), html=True), name="static")
 
@@ -432,31 +430,6 @@ async def toggle_mcp_server(body: McpToggleIn):
         raise HTTPException(status_code=404, detail=str(exc))
     await mcp.sync()
     return {"status": "ok", "servers": mcp.external_status()}
-
-
-# ── General user settings (read/write user_settings.json) ────────────────────
-# GET returns the merged settings (defaults overlaid with the file); POST does a
-# validated merge, persists, and returns the fresh view. Toggling
-# dictation.enabled starts/stops the dictation daemon live (see supervisor).
-
-@app.get("/api/settings")
-async def read_settings():
-    return get_user_settings()
-
-
-@app.post("/api/settings")
-async def write_settings(patch: dict):
-    before = get_user_settings()
-    merged = save_user_settings(patch)
-    # Push model/STT/Ollama/limit changes into the live CONFIG so they apply on
-    # the next turn without a restart.
-    apply_runtime_config(merged)
-    try:
-        from dictation.supervisor import reconcile_from_settings
-        reconcile_from_settings(before, merged)
-    except Exception as exc:
-        logging.warning(f"[dictation] settings reconcile failed (non-fatal): {exc}")
-    return merged
 
 
 @app.get("/memory")

@@ -106,3 +106,39 @@
     from { transform: translateY(100%); }
     to { transform: translateY(0); }
 }
+
+.setup-section,
+.setup-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.setup-section {
+    margin-bottom: 22px;
+}
+
+.setup-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.setup-row .mcp-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.setup-row .setup-name {
+    flex: 0 0 30%;
+}
+
+.setup-section .folder-picker:not([hidden]) {
+    position: static;
+    width: auto;
+}
+
+.setup-row .btn {
+    width: auto;
+    flex: 0 0 auto;
+}

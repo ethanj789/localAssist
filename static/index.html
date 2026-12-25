@@ -176,6 +176,13 @@
         </div>
 
         <div class="settings-group" style="margin-top: 12px;">
+          <div class="section-label">Setup</div>
+          <div class="config-group">
+            <button class="btn btn-reindex" id="btn-setup">keys, folder, models, apps</button>
+          </div>
+        </div>
+
+        <div class="settings-group" style="margin-top: 12px;">
           <div class="section-label">Reindex</div>
           <div class="config-group" style="gap: 6px;">
             <button class="btn btn-reindex" id="btn-reindex-files">re-index files</button>
@@ -379,6 +386,83 @@
           <!-- Slots rendered here -->
         </div>
       </div>
+  </div>
+
+  <div id="setup-modal" class="modal">
+    <div class="modal-content mcp-modal-content">
+      <div class="modal-header">
+        <h2>Setup</h2>
+        <button id="close-setup-modal" class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <section class="setup-section">
+          <div class="section-label">API keys</div>
+          <div id="setup-keys" class="mcp-group"></div>
+        </section>
+
+        <section class="setup-section">
+          <div class="section-label">Workspace folder</div>
+          <div class="setup-row">
+            <input id="setup-workspace" class="mcp-input" type="text" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-reindex" id="setup-workspace-browse">browse</button>
+          </div>
+          <div class="folder-picker" id="setup-folder-picker" hidden>
+            <div class="folder-picker-path"></div>
+            <div class="folder-picker-list"></div>
+            <div class="folder-picker-actions">
+              <button type="button" class="folder-picker-btn">Use this folder</button>
+            </div>
+          </div>
+          <span class="mcp-field-hint">Blank uses the default folder. Restart the app to apply.</span>
+          <div class="mcp-modal-actions"><button type="button" class="btn btn-reindex" id="setup-save-workspace">save folder</button></div>
+        </section>
+
+        <section class="setup-section">
+          <div class="section-label">Models and speech</div>
+          <label class="mcp-field">
+            <span class="mcp-field-label">Ollama URL</span>
+            <input id="setup-ollama-url" class="mcp-input" type="text" autocomplete="off" spellcheck="false" placeholder="http://localhost:11434" />
+          </label>
+          <label class="mcp-field">
+            <span class="mcp-field-label">model</span>
+            <input id="setup-model" class="mcp-input" type="text" autocomplete="off" spellcheck="false" placeholder="default" />
+          </label>
+          <label class="mcp-field">
+            <span class="mcp-field-label">context size</span>
+            <input id="setup-num-ctx" class="mcp-input" type="text" autocomplete="off" spellcheck="false" inputmode="numeric" placeholder="default" />
+          </label>
+          <label class="mcp-field">
+            <span class="mcp-field-label">temperature</span>
+            <input id="setup-temperature" class="mcp-input" type="text" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="default" />
+          </label>
+          <label class="mcp-field">
+            <span class="mcp-field-label">max tokens</span>
+            <input id="setup-max-tokens" class="mcp-input" type="text" autocomplete="off" spellcheck="false" inputmode="numeric" placeholder="default" />
+          </label>
+          <label class="mcp-field">
+            <span class="mcp-field-label">browser mic speech provider</span>
+            <select id="setup-stt" class="mcp-input">
+              <option value="">default</option>
+              <option value="echo">echo (test stand-in)</option>
+              <option value="azure">azure (needs key and region)</option>
+            </select>
+          </label>
+          <div class="mcp-modal-actions"><button type="button" class="btn btn-reindex" id="setup-save-models">save models</button></div>
+        </section>
+
+        <section class="setup-section">
+          <div class="section-label">Voice command apps and sites</div>
+          <span class="mcp-field-hint">App: the path to its .lnk shortcut (Shift + right-click, "Copy as path"). Site: a web address.</span>
+          <span class="mcp-field-label">apps</span>
+          <div id="setup-apps" class="setup-list"></div>
+          <button type="button" class="btn btn-reindex" id="setup-add-app">+ app</button>
+          <span class="mcp-field-label">sites</span>
+          <div id="setup-sites" class="setup-list"></div>
+          <button type="button" class="btn btn-reindex" id="setup-add-site">+ site</button>
+          <div class="mcp-modal-actions"><button type="button" class="btn btn-reindex" id="setup-save-allowlist">save apps and sites</button></div>
+        </section>
+      </div>
+    </div>
   </div>
 
   <div id="mcp-modal" class="modal">

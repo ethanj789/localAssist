@@ -28,6 +28,8 @@ import { initSkillsAutocomplete, loadSkills, isDropdownVisible } from './ui/skil
 import { initAttachments } from './ui/attachments.js';
 import { initQuotes } from './ui/quotes.js';
 import { renderDashboard } from './ui/dashboard.js';
+import { setupFolderPicker } from './ui/folderPicker.js';
+import { initSetupModal } from './ui/setupModal.js';
 
 async function init() {
     initThemes();
@@ -48,6 +50,7 @@ async function init() {
     bindMcpPanel();
     bindSettingsAccordion();
     initSettingsPanel();
+    initSetupModal();
     initAttachments(showToast);
     initQuotes();
 
@@ -306,7 +309,7 @@ function initCustomSelect() {
         });
     }
 
-    setupFolderPicker();
+    setupFolderPicker({ browseId: 'coding-root-browse', pickerId: 'folder-picker', inputId: 'coding-root' });
 
     // Auto-approve chip: frontend-only, per-session, defaults off. Its own
     // `.active` class is the single source of truth — editPanel reads it to
@@ -346,89 +349,6 @@ function setModeLocked(locked) {
     chip.title = locked
         ? 'Mode is locked for this chat — start a new chat to switch'
         : 'Switch agent mode: Assistant (aiWorkspace) or Coding (repo root).';
-}
-
-// ====== CODING-ROOT FOLDER PICKER ======
-// Drills through server-side directories so the user can pick a coding root by
-// clicking instead of typing a full path. Writes the chosen path into
-// #coding-root. Backed by GET /coding-dirs.
-function setupFolderPicker() {
-    const browseBtn = document.getElementById('coding-root-browse');
-    const picker = document.getElementById('folder-picker');
-    const rootInput = document.getElementById('coding-root');
-    if (!browseBtn || !picker || !rootInput) return;
-
-    const pathEl = document.getElementById('folder-picker-path');
-    const listEl = document.getElementById('folder-picker-list');
-    const useBtn = document.getElementById('folder-picker-use');
-    let current = '';
-
-    async function browse(path) {
-        try {
-            const url = `${API}/coding-dirs` + (path ? `?path=${encodeURIComponent(path)}` : '');
-            const res = await fetch(url);
-            if (!res.ok) throw new Error('bad status');
-            const data = await res.json();
-            current = data.current;
-            render(data);
-        } catch (e) {
-            showToast('Could not list folders');
-        }
-    }
-
-    function render(data) {
-        pathEl.textContent = data.current;
-        listEl.innerHTML = '';
-        if (data.parent) {
-            listEl.appendChild(folderRow('⬆', '..', () => browse(data.parent)));
-        }
-        if (!data.dirs.length) {
-            const empty = document.createElement('div');
-            empty.className = 'folder-picker-empty';
-            empty.textContent = 'No subfolders';
-            listEl.appendChild(empty);
-        }
-        data.dirs.forEach(name => {
-            const child = data.current.replace(/[\\/]+$/, '') +
-                (data.current.includes('\\') ? '\\' : '/') + name;
-            listEl.appendChild(folderRow('📁', name, () => browse(child)));
-        });
-    }
-
-    function folderRow(icon, name, onClick) {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'folder-picker-row';
-        const ic = document.createElement('span');
-        ic.className = 'folder-picker-row-icon';
-        ic.textContent = icon;
-        const label = document.createElement('span');
-        label.className = 'folder-picker-row-name';
-        label.textContent = name;
-        row.append(ic, label);
-        row.title = name;
-        row.addEventListener('click', onClick);
-        return row;
-    }
-
-    function open() {
-        picker.hidden = false;
-        browse(rootInput.value.trim());
-    }
-    function close() { picker.hidden = true; }
-
-    browseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (picker.hidden) open(); else close();
-    });
-    useBtn.addEventListener('click', () => {
-        rootInput.value = current;
-        close();
-    });
-    // Close on outside click.
-    document.addEventListener('click', (e) => {
-        if (!picker.hidden && !picker.contains(e.target) && e.target !== browseBtn) close();
-    });
 }
 
 // ====== CONVERSATION MANAGEMENT ======
