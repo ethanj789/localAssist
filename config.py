@@ -7,7 +7,8 @@ import sys
 from typing import Any
 
 from dotenv import load_dotenv
-load_dotenv()
+if not getattr(sys, "frozen", False):
+    load_dotenv()
 
 ROOT_DIR = Path(__file__).resolve().parent
 

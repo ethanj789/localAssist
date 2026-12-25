@@ -15,7 +15,8 @@ from dotenv import load_dotenv
 # if sys.platform == "win32":
 #     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-load_dotenv()
+if not getattr(sys, "frozen", False):
+    load_dotenv()
 
 # Mirror server.py's logging setup. This runs as a SEPARATE process writing to
 # the same logs.txt, so it must (a) honor LOG_LEVEL instead of forcing DEBUG,

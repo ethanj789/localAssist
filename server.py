@@ -200,7 +200,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/static", StaticFiles(directory="static", html=True), name="static")
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static"), html=True), name="static")
 
 import importlib.util
 import json
@@ -236,7 +236,7 @@ if tool_apps_dir.exists():
 
 @app.get("/")
 def root():
-    return FileResponse("static/index.html")
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 # ============ STT STREAMING ============
