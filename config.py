@@ -464,7 +464,7 @@ def resolve_runtime_config(settings: dict[str, Any] | None = None) -> dict[str, 
     ollama = s.get("ollama", {}) if isinstance(s.get("ollama"), dict) else {}
     limits = s.get("limits", {}) if isinstance(s.get("limits"), dict) else {}
 
-    base_url = (ollama.get("base_url") or "").strip() or os.getenv("OLLAMA_URL", "http://localhost:11434")
+    base_url = (ollama.get("base_url") or "").strip() or os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
     num_ctx = int(ollama.get("num_ctx") or os.getenv("OLLAMA_NUM_CTX", "32768"))
     thinking = bool(ollama.get("thinking")) or os.getenv("OLLAMA_THINKING", "false").lower() == "true"
 
