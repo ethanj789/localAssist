@@ -14,7 +14,9 @@ import hf_offline
 import argparse
 import asyncio
 import logging
+import os
 import sys
+import threading
 
 from .settings import load_dictation_settings, server_base_url
 from .sinks import StdoutSink
@@ -109,12 +111,38 @@ def main(argv: list[str] | None = None) -> None:
     if lock is None:
         log.warning("[main] another dictation daemon is already running — exiting.")
         return
+    _exit_with_parent()
     try:
         from .daemon import run
 
         run(settings)  # blocking (Qt on main thread)
     finally:
         _release_single_instance(lock)
+
+
+def _exit_with_parent() -> None:
+    """Exit when the server that spawned us dies, however it dies."""
+    pid = os.environ.get("LOCALASSIST_PARENT_PID")
+    if not pid or sys.platform != "win32":
+        return  # run by hand
+
+    import ctypes
+    from ctypes import wintypes
+
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    SYNCHRONIZE, INFINITE = 0x00100000, 0xFFFFFFFF
+    handle = k.OpenProcess(SYNCHRONIZE, False, int(pid))
+
+    def _wait():
+        if handle:
+            k.WaitForSingleObject(handle, INFINITE)
+        logging.getLogger("dictation").info("[main] server is gone — exiting.")
+        os._exit(0)  # Qt owns the main thread
+
+    threading.Thread(target=_wait, daemon=True).start()
 
 
 def _acquire_single_instance():

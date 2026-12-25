@@ -8,6 +8,7 @@ idempotent (enable twice = one process; disable with nothing running = no-op).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -27,7 +28,9 @@ _spawn = None
 def _default_spawn() -> subprocess.Popen:
     # Frozen: relaunch this exe as the dictation role; the repo root won't exist
     # in a bundle, so run from DATA_DIR. Dev: `python -m dictation` from the repo.
-    env = spawn_env("dictation") if IS_FROZEN else None
+    env = spawn_env("dictation") if IS_FROZEN else dict(os.environ)
+    # Passed explicitly: in a venv, the child's getppid() is the python launcher.
+    env["LOCALASSIST_PARENT_PID"] = str(os.getpid())
     cwd = str(DATA_DIR) if IS_FROZEN else str(_ROOT)
     return subprocess.Popen(
         spawn_argv("dictation", "dictation"),
