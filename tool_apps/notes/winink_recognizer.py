@@ -34,7 +34,7 @@ from pathlib import Path
 
 from tool_apps.notes import recognition_state
 
-from config import DATA_DIR
+from config import DATA_DIR, SUBPROCESS_CREATIONFLAGS
 
 log = logging.getLogger(__name__)
 
@@ -183,6 +183,7 @@ def _run_recognizer(gz_path: Path) -> dict | None:
             text=True,
             timeout=_RECOGNIZE_TIMEOUT_SECS,
             shell=False,
+            creationflags=SUBPROCESS_CREATIONFLAGS,
         )
     except subprocess.TimeoutExpired:
         log.error("winink: recognition timed out for %s", gz_path)

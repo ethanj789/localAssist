@@ -7,7 +7,7 @@ Run from the repo root. Close the app first, or the build can't replace its file
 .venv\Scripts\python.exe -m PyInstaller localAssist.spec --noconfirm
 
 # Run
-.\dist\localAssist\localAssist.exe     # then open http://127.0.0.1:8000
+.\dist\localAssist\localAssist.exe     # tray icon: click to open, right-click to quit
 
 # Run from source instead
 .venv\Scripts\python.exe server.py

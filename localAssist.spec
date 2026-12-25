@@ -43,6 +43,7 @@ exe = EXE(
     a.scripts,
     exclude_binaries=True,
     name="localAssist",
-    console=True,
+    console=False,
+    icon="static/icons/icon128.png",
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="localAssist")

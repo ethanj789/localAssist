@@ -889,7 +889,8 @@ if __name__ == "__main__":
     if IS_FROZEN:
         # Bundle: no reloader (can't re-import/watch in a frozen app), pass the
         # app object directly, bind loopback only.
-        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False)
+        import tray
+        tray.run(app, host="127.0.0.1", port=8000)
     else:
         uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True, reload_excludes=[
             "aiWorkspace/*",     # Matches 'aiWorkspace/simpleHelper.py' 

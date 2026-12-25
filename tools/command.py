@@ -23,7 +23,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from config import ROOT_DIR
+from config import ROOT_DIR, SUBPROCESS_CREATIONFLAGS
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +107,8 @@ def _kill_tree(pid: int) -> None:
     npm, …). On Windows, taskkill /T /F terminates the whole tree."""
     try:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                       creationflags=SUBPROCESS_CREATIONFLAGS)
     except Exception as e:
         log.warning("taskkill failed for pid %s: %s", pid, e)
 
@@ -125,6 +126,7 @@ def _run_blocking(cmd: str, work_dir: Path, timeout: int) -> tuple[bool, int | N
             stdin=subprocess.DEVNULL,   # prompts get EOF instead of hanging
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            creationflags=SUBPROCESS_CREATIONFLAGS,
         )
     except Exception as e:
         return (False, None, b"", f"Command failed to start: {type(e).__name__}: {e}".encode())
