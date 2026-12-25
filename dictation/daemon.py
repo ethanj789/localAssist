@@ -29,7 +29,7 @@ def _ws_url() -> str:
 
 
 def _build_command_handler():
-    """Load the command pipeline once (GLiNER cold start ~11 s) and return an
+    """Load the command pipeline once (model cold start ~3 s) and return an
     `on_command(text)` that classifies and actuates. On any load failure, fall
     back to logging the transcript so command mode never crashes the daemon."""
     import os

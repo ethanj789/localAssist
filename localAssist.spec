@@ -1,7 +1,7 @@
 # Build: .venv\Scripts\python.exe -m PyInstaller localAssist.spec --noconfirm
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_dynamic_libs
 
 datas = [
     ("static", "static"),
@@ -24,11 +24,6 @@ hiddenimports = [
     "tool_apps.notes.recognition_state",
     "tool_apps.notes.winink_recognizer",
 ]
-
-gliner_datas, gliner_binaries, gliner_hidden = collect_all("gliner2")
-datas += gliner_datas
-binaries += gliner_binaries
-hiddenimports += gliner_hidden
 
 a = Analysis(
     ["server.py"],

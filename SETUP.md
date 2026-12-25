@@ -16,12 +16,12 @@ ollama pull ibm/granite4:350m-h  # subagents, voice search queries
 ollama pull mxbai-embed-large    # semantic search
 ```
 
-Voice commands use GLiNER from the Hugging Face cache. The app runs Hugging Face offline,
-so download it before starting:
+Voice commands use an ONNX export of GLiNER2.5-multi-Decide from the Hugging Face cache.
+The app runs Hugging Face offline, so download it before starting:
 
 ```powershell
 pip install huggingface_hub
-hf download fastino/GLiNER2.5-Decide
+hf download gia-uh/gliner2.5-multi-decide-ONNX onnx/model_fp16.onnx onnx/model_fp16.onnx.data tokenizer.json --revision 9c486ff0f36f25ff216fd5f1b6046056c2fbc8ec
 ```
 
 ## In the app's Setup dialog
