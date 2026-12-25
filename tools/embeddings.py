@@ -1,38 +1,42 @@
 """
-tools/embeddings.py — Text embedding via sentence-transformers (Hugging Face).
-Loads a SentenceTransformer model once at module level and batches inputs.
-(Formerly ollama.py — embeddings no longer come from Ollama.)
+tools/embeddings.py — Text embedding via Ollama's /api/embed.
 """
 import logging
-from sentence_transformers import SentenceTransformer
+
+import httpx
+
+from config import CONFIG
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "mixedbread-ai/mxbai-embed-large-v1"
+DEFAULT_MODEL = "mxbai-embed-large"
+BATCH_SIZE = 32
 
-# Load once at module level — same pattern as your WhisperModel
-_model: SentenceTransformer | None = None
 
-def _get_model(model_name: str) -> SentenceTransformer:
-    global _model
-    if _model is None:
-        log.info(f"Loading embedding model: {model_name}")
-        _model = SentenceTransformer(model_name)
-    return _model
+def _embed(batch: list[str], model: str) -> list[list[float]]:
+    resp = httpx.post(
+        f"{CONFIG['ollama_base_url']}/api/embed",
+        # CPU only, so the embedder never competes with the chat model for VRAM
+        json={"model": model, "input": batch, "options": {"num_gpu": 0}},
+        timeout=300,
+    )
+    if resp.is_error:
+        raise RuntimeError(f"Ollama {resp.status_code}: {resp.text}")
+    return resp.json()["embeddings"]
 
 
 def get_embeddings(inputs: list[str], model: str = DEFAULT_MODEL, retry: bool = True) -> list[list[float]] | None:
     """
-    Fetch embeddings using sentence-transformers.
+    Fetch embeddings from Ollama.
     Always batches inputs.
     """
     if not inputs:
         return []
 
     try:
-        m = _get_model(model)
-        vectors = m.encode(inputs, batch_size=32, show_progress_bar=False)
-        embeddings = [v.tolist() for v in vectors]
+        embeddings = []
+        for i in range(0, len(inputs), BATCH_SIZE):
+            embeddings += _embed(inputs[i:i + BATCH_SIZE], model)
 
         # Same validation as before
         dim = len(embeddings[0])
