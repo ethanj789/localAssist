@@ -13,8 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-import settings_api
-import voice_prompt
+from routes import settings as settings_api, voice_prompt
 from dictation.command import actuators, pipeline, query, windows
 from dictation.command.classifier import Classifier, match_names, split_words
 from dictation.command.pipeline import Pipeline

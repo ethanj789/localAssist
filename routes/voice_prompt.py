@@ -10,7 +10,7 @@ import time
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from settings_api import require_local
+from routes.settings import require_local
 
 router = APIRouter(prefix="/api/voice-prompt", dependencies=[Depends(require_local)])
 

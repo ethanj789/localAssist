@@ -11,8 +11,8 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 import config
-import settings_api
 from local_guard import LocalGuard, is_allowed
+from routes import settings as settings_api
 from dictation.command.pipeline import Pipeline
 from dictation.command.resolver import Allowlist
 
