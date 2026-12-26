@@ -82,6 +82,21 @@ def test_tab_held_commits_command():
     print("ok test_tab_held_commits_command")
 
 
+def test_shift_commits_agent_and_tab_wins():
+    for tab_too, want in ((False, Mode.AGENT), (True, Mode.COMMAND)):
+        L, fired, CTRL, WIN = _make(delay=40)
+        shift = _Key("shift")
+        L._is_shift = lambda k: k is shift
+        L._handle_press(CTRL)
+        L._handle_press(WIN)
+        L._handle_press(shift)
+        if tab_too:
+            L._handle_press(_Key("tab", vk=0x09))
+        time.sleep(0.07)
+        assert fired["commit"] == want and fired["cancel"] == 0
+    print("ok test_shift_commits_agent_and_tab_wins")
+
+
 def test_quick_tap_before_delay_aborts_quietly():
     L, fired, CTRL, WIN = _make(delay=80)
     L._handle_press(CTRL)
@@ -119,6 +134,7 @@ if __name__ == "__main__":
     test_parse_named_and_letter_keys()
     test_dictation_commits_after_delay()
     test_tab_held_commits_command()
+    test_shift_commits_agent_and_tab_wins()
     test_quick_tap_before_delay_aborts_quietly()
     test_foreign_key_during_window_cancels()
     test_foreign_key_after_commit_cancels()

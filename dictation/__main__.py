@@ -98,6 +98,10 @@ def main(argv: list[str] | None = None) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s | %(message)s",
         handlers=handlers,
     )
+    history = logging.getLogger("dictation.commands")
+    history.addHandler(logging.FileHandler(log_dir / "commands.jsonl", encoding="utf-8", delay=True))
+    history.setLevel(logging.INFO)
+    history.propagate = False
 
     settings = load_dictation_settings()
     log = logging.getLogger("dictation")

@@ -19,7 +19,7 @@ _LABELS = {
 }
 
 # Prefixed onto the live label so the pill shows which mode the hold selected.
-_MODE_LABELS = {"dictation": "dictation", "command": "command"}
+_MODE_LABELS = {"dictation": "dictation", "command": "command", "agent": "agent"}
 
 _DOT_COLORS = {
     State.IDLE: "#9e9e9e",

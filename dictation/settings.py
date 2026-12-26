@@ -16,6 +16,7 @@ _DEFAULTS = {
     "show_mic_icon": False,
     "press_delay_ms": 750,
     "drain_ms": 2000,
+    "volume_steps": 5,
 }
 
 

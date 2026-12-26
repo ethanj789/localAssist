@@ -35,6 +35,7 @@ from pydantic import BaseModel
 from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, ensure_data_files
 from local_guard import LocalGuard
 import settings_api
+import voice_prompt
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
@@ -197,6 +198,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Local MCP Search Agent", lifespan=lifespan)
 app.add_middleware(LocalGuard)
 app.include_router(settings_api.router)
+app.include_router(voice_prompt.router)
 
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static"), html=True), name="static")
 

@@ -74,7 +74,9 @@ class Allowlist(BaseModel):
 def _load_allowlist() -> dict:
     try:
         data = json.loads(config.ALLOWLIST_PATH.read_text(encoding="utf-8"))
-        return {"apps": dict(data.get("apps") or {}), "sites": dict(data.get("sites") or {})}
+        # "search" has no UI; it is carried through so a save doesn't drop it.
+        return {**({"search": data["search"]} if "search" in data else {}),
+                "apps": dict(data.get("apps") or {}), "sites": dict(data.get("sites") or {})}
     except FileNotFoundError:
         return {"apps": {}, "sites": {}}
     except (ValueError, TypeError, AttributeError):
@@ -88,7 +90,8 @@ async def read_allowlist():
 
 @router.put("/api/allowlist", dependencies=[Depends(require_local)])
 def write_allowlist(body: Allowlist):
-    saved = _load_allowlist()["apps"]
+    current = _load_allowlist()
+    saved = current["apps"]
     names = [n.strip().casefold() for n in [*body.apps, *body.sites]]
     if not all(names) or len(set(names)) != len(names):
         raise HTTPException(400, "every app and site needs its own name")
@@ -113,7 +116,7 @@ def write_allowlist(body: Allowlist):
             raise HTTPException(400, f"{name}: not a web address")
         sites[name.strip()] = url
 
-    data = {"apps": apps, "sites": sites}
+    data = {**current, "apps": apps, "sites": sites}
     config.write_json(config.ALLOWLIST_PATH, data)
     # The daemon loads the list once, at its start.
     if supervisor.is_running():

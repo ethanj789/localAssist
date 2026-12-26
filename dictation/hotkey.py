@@ -1,12 +1,12 @@
 """Global hold-to-talk hotkey via pynput.
 
-Two modes share the Ctrl+Win base chord: holding it past `press_delay_ms`
-starts dictation; holding it *with* Tab starts a command session instead. The
-mode is decided once, when the delay elapses, from whatever is held at that
+Three modes share the Ctrl+Win base chord: holding it past `press_delay_ms`
+starts dictation; holding it *with* Tab starts a command session, and with Shift
+an agent session (Tab wins if both are held). The mode is decided once, when the delay elapses, from whatever is held at that
 instant (the "commit") and stays fixed until release. Fires `on_commit(mode)`
 then, and `on_release(mode)` when a base modifier (Ctrl or Win) lifts.
 
-Any key other than the base modifiers and Tab, pressed at any point after
+Any key other than the base modifiers, Tab and Shift, pressed at any point after
 Ctrl+Win goes down, cancels the session (`on_cancel`) and nothing is injected.
 A quick tap of the base chord (shorter than the delay) starts nothing. Lifting a
 base modifier before the delay elapses is a quiet abort — no session, no cancel.
@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 class Mode(enum.Enum):
     DICTATION = "dictation"
     COMMAND = "command"
+    AGENT = "agent"
 
 
 # Named non-letter keys → virtual-key code. These never type a character or
@@ -84,6 +85,7 @@ class ModeHotkeyListener:
         self._press_delay = max(0, press_delay_ms) / 1000.0
         self._held_mods: set[str] = set()
         self._tab_down = False
+        self._shift_down = False
         self._mode: Mode | None = None  # set at commit, cleared at release/cancel
         self._pending: threading.Timer | None = None
         self._listener = None
@@ -105,7 +107,10 @@ class ModeHotkeyListener:
             # A release can race the timer: only commit if the base is still held.
             if not self._base_held():
                 return
-            self._mode = Mode.COMMAND if self._tab_down else Mode.DICTATION
+            if self._tab_down:
+                self._mode = Mode.COMMAND
+            else:
+                self._mode = Mode.AGENT if self._shift_down else Mode.DICTATION
             mode = self._mode
         try:
             self._on_commit(mode)
@@ -142,6 +147,10 @@ class ModeHotkeyListener:
 
         return key == kb.Key.tab or getattr(key, "vk", None) == 0x09
 
+    def _is_shift(self, key) -> bool:
+        from pynput import keyboard as kb
+        return key in (kb.Key.shift, kb.Key.shift_l, kb.Key.shift_r)
+
     # ── pynput handlers ──────────────────────────────────────────────────────
 
     def _handle_press(self, key) -> None:
@@ -163,6 +172,10 @@ class ModeHotkeyListener:
             # Tab is a mode selector, never foreign input. After commit it's a
             # no-op (mode is locked); before commit it steers toward command.
             self._tab_down = True
+            return
+
+        if self._is_shift(key):
+            self._shift_down = True
             return
 
         # Any other key, once Ctrl+Win is in play, cancels the session.
@@ -194,6 +207,8 @@ class ModeHotkeyListener:
 
         if self._is_tab(key):
             self._tab_down = False
+        elif self._is_shift(key):
+            self._shift_down = False
 
     # ── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -204,7 +219,7 @@ class ModeHotkeyListener:
             on_press=self._handle_press, on_release=self._handle_release
         )
         self._listener.start()
-        log.info("[hotkey] listening: ctrl+win (dictation), +tab (command)")
+        log.info("[hotkey] listening: ctrl+win (dictation), +tab (command), +shift (agent)")
 
     def stop(self) -> None:
         with self._lock:

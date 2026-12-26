@@ -16,13 +16,21 @@ ollama pull ibm/granite4:350m-h  # subagents, voice search queries
 ollama pull mxbai-embed-large    # semantic search
 ```
 
-Voice commands use an ONNX export of GLiNER2.5-multi-Decide from the Hugging Face cache.
-The app runs Hugging Face offline, so download it before starting:
+The voice command classifier ships in `dictation/command/model/`; nothing to download.
 
-```powershell
-pip install huggingface_hub
-hf download gia-uh/gliner2.5-multi-decide-ONNX onnx/model_fp16.onnx onnx/model_fp16.onnx.data tokenizer.json --revision 9c486ff0f36f25ff216fd5f1b6046056c2fbc8ec
-```
+## Voice keys
+
+| Hold | Does |
+|---|---|
+| Ctrl+Win | Dictate |
+| Ctrl+Win+Tab | Command: media keys, open apps and sites, search a site or the web |
+| Ctrl+Win+Shift | Send what you said to the agent as a new chat |
+
+Site searches use the `search` section of `app_page_allowlist.json` (site name to URL,
+with `{}` for the query). Without one, YouTube, GitHub, Twitch, Reddit and Amazon work.
+`dictation.volume_steps` in `user_settings.json` sets how far one volume command moves.
+Each command transcript, its label and probability are appended to `logs/commands.jsonl`
+in the data folder, for retraining the classifier.
 
 ## In the app's Setup dialog
 

@@ -1,4 +1,4 @@
-"""Command dataclasses. Three actions, no Unknown/other — every transcript acts."""
+"""Command dataclasses. No Unknown/other: every transcript acts."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,4 +21,11 @@ class WebSearch:
     query: str
 
 
-Command = OpenApp | OpenSite | WebSearch
+@dataclass(frozen=True)
+class MediaKey:
+    name: str      # classifier label
+    vk: int
+    presses: int = 1
+
+
+Command = OpenApp | OpenSite | WebSearch | MediaKey

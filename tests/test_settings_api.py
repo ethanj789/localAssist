@@ -13,7 +13,6 @@ from starlette.testclient import TestClient
 import config
 import settings_api
 from local_guard import LocalGuard, is_allowed
-from dictation.command.classifier import Classification
 from dictation.command.pipeline import Pipeline
 from dictation.command.resolver import Allowlist
 
@@ -89,6 +88,12 @@ def test_allowlist():
     assert c.get("/api/allowlist").json() == r.json()
     lnk.unlink()  # a saved entry whose shortcut vanished doesn't block saving
     assert c.put("/api/allowlist", json=r.json()).status_code == 200
+
+    # the hand-edited "search" section survives a save from the UI
+    search = {"wiki": "https://w.example/?q={}"}
+    config.write_json(config.ALLOWLIST_PATH, {"apps": {}, "sites": {}, "search": search})
+    c.put("/api/allowlist", json={"apps": {}, "sites": {"a": "a.com"}})
+    assert json.loads(config.ALLOWLIST_PATH.read_text())["search"] == search
     for bad in (
         {"apps": {"x": "C:\\Windows\\System32\\cmd.exe"}, "sites": {}},
         {"apps": {}, "sites": {"x": "file:///C:/a"}},
@@ -113,7 +118,7 @@ def test_origin_guard():
 def test_empty_list_opens_nothing():
     class Fake:
         def classify(self, text):
-            return Classification("open-app", [])
+            return "open", 0.9
 
     assert Pipeline(Fake(), Allowlist({}, {}), "").parse("open steam") == []
 

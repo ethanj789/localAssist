@@ -238,6 +238,8 @@ USER_SETTINGS_DEFAULTS: dict[str, Any] = {
         "show_mic_icon": False,
         "press_delay_ms": 750,
         "drain_ms": 2000,
+        # Key presses per "volume up" / "volume down".
+        "volume_steps": 2,
     },
     # Trim the system prompt and/or tool descriptions sent to the model. Each
     # flag swaps in a leaner variant; the warmup and both agent loops must read
@@ -355,6 +357,13 @@ ALLOWLIST_DEFAULTS = {
         "twitch": "https://twitch.tv",
         "reddit": "https://reddit.com",
         "github": "https://github.com",
+    },
+    "search": {
+        "youtube": "https://www.youtube.com/results?search_query={}",
+        "github": "https://github.com/search?q={}",
+        "twitch": "https://www.twitch.tv/search?term={}",
+        "reddit": "https://www.reddit.com/search/?q={}",
+        "amazon": "https://www.amazon.com/s?k={}",
     },
 }
 

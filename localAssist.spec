@@ -8,6 +8,7 @@ datas = [
     ("model_settings.json", "."),
     ("skills/definitions", "skills/definitions"),
     ("winink/bin", "winink/bin"),
+    ("dictation/command/model", "dictation/command/model"),
 ]
 # Listed by pattern so tool_apps/notes/data (personal notes) never ships.
 datas += [

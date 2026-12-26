@@ -79,6 +79,14 @@ async function init() {
 
     // Start in a fresh, empty chat state instead of resuming the last conversation
     startNewChat(false);
+    await sendVoicePrompt();
+}
+
+async function sendVoicePrompt() {
+    const res = await fetch(`${API}/api/voice-prompt/claim`, { method: 'POST' });
+    if (!res.ok) return;   // not opened on this machine
+    const { text } = await res.json();
+    if (text) sendMessage(text);
 }
 
 function initAutoScroll() {

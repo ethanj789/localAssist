@@ -12,6 +12,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import webbrowser
+
+import httpx
 
 from .controller import SessionController, State
 from .hotkey import ModeHotkeyListener, Mode
@@ -28,8 +31,15 @@ def _ws_url() -> str:
     return f"{base}/stt/stream"
 
 
-def _build_command_handler():
-    """Load the command pipeline once (model cold start ~3 s) and return an
+def _send_to_agent(text: str) -> None:
+    """Leave the transcript with the server and open the UI, which sends it."""
+    base = server_base_url()
+    httpx.post(f"{base}/api/voice-prompt", json={"text": text}, timeout=5.0).raise_for_status()
+    webbrowser.open(base)
+
+
+def _build_command_handler(settings: dict):
+    """Load the command pipeline once and return an
     `on_command(text)` that classifies and actuates. On any load failure, fall
     back to logging the transcript so command mode never crashes the daemon."""
     import os
@@ -41,10 +51,9 @@ def _build_command_handler():
 
     try:
         allowlist = load_allowlist()
-        classifier = Classifier(allowlist.permitted_list)
         from config import CONFIG
-        ollama_base_url = CONFIG["ollama_base_url"]
-        pipeline = Pipeline(classifier, allowlist, ollama_base_url)
+        pipeline = Pipeline(Classifier(), allowlist, CONFIG["ollama_base_url"],
+                            volume_steps=int(settings.get("volume_steps", 5)))
     except Exception as exc:
         log.error("[daemon] command pipeline unavailable: %s", exc)
 
@@ -125,6 +134,14 @@ class _ControllerSink:
         self.active.on_final(text)
 
 
+def _build_sinks(settings: dict) -> dict:
+    return {
+        Mode.DICTATION: KeystrokeSink(),
+        Mode.COMMAND: CommandSink(_build_command_handler(settings)),
+        Mode.AGENT: CommandSink(_send_to_agent),
+    }
+
+
 def _build_controller(loop, settings, router: "_ControllerSink", on_state, on_partial) -> SessionController:
     drain_ms = int(settings.get("drain_ms", 2000))
 
@@ -193,10 +210,7 @@ def _run_with_ui(settings: dict) -> None:
     bridge.state_changed.connect(lambda s: (model.set_state(s), pill.refresh()))
     bridge.partial_changed.connect(lambda t: (model.set_partial(t), pill.refresh()))
 
-    on_command = _build_command_handler()
-
-    sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
-    router = _ControllerSink(sinks)
+    router = _ControllerSink(_build_sinks(settings))
 
     def on_state(state):
         if state == State.RECORDING:
@@ -224,7 +238,7 @@ def _run_with_ui(settings: dict) -> None:
         press_delay_ms=int(settings.get("press_delay_ms", 750)),
     )
     listener.start()
-    log.info("[daemon] running (UI). hold ctrl+win to dictate, +tab for commands.")
+    log.info("[daemon] running (UI). ctrl+win dictates, +tab commands, +shift agent.")
 
     try:
         app.exec()
@@ -237,10 +251,7 @@ def _run_headless(settings: dict) -> None:
     async def _main():
         loop = asyncio.get_running_loop()
 
-        on_command = _build_command_handler()
-
-        sinks = {Mode.DICTATION: KeystrokeSink(), Mode.COMMAND: CommandSink(on_command)}
-        router = _ControllerSink(sinks)
+        router = _ControllerSink(_build_sinks(settings))
 
         def on_state(state):
             if state == State.RECORDING:
@@ -265,7 +276,7 @@ def _run_headless(settings: dict) -> None:
             press_delay_ms=int(settings.get("press_delay_ms", 750)),
         )
         listener.start()
-        log.info("[daemon] running (headless). hold ctrl+win to dictate, +tab for commands.")
+        log.info("[daemon] running (headless). ctrl+win dictates, +tab commands, +shift agent.")
         try:
             while True:
                 await asyncio.sleep(3600)

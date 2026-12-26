@@ -1,53 +1,67 @@
-"""GLiNER2.5-multi-Decide on onnxruntime. One call carries both decision heads.
+"""SetFit command classifier on onnxruntime, and allowlist name matching.
 
-Intent head (single-label): open-app / open-site / web-search — used ONLY for
-open-vs-search. Target head (multi-label against PERMITTED_LIST): which allowlist
-name(s) were spoken. App-vs-site is decided later by the matched name's policy,
-not by the intent head's app/site guess (that guess is phrasing-driven).
-
-Load once at daemon startup (cold start ~3 s); warm calls are ~0.2 s.
+The model is trained and exported outside this repo; model/ holds the export.
 """
 from __future__ import annotations
 
-import logging
+import difflib
+import os
+import re
+from pathlib import Path
 
-log = logging.getLogger(__name__)
+# must be set before numpy is imported; saves ~400 MB of committed memory
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
-INTENT = "intent"
-TARGET = "target"
-_INTENT_LABELS = ["open-app", "open-site", "web-search"]
+import numpy as np
+import onnxruntime as ort
+from tokenizers import Tokenizer
 
-_TARGET_FLOOR = 0.5
-_TARGET_TOP_K = 6
-
-
-class Classification:
-    def __init__(self, intent: str | None, targets: list[tuple[str, float]]) -> None:
-        self.intent = intent
-        self.targets = targets  # (name, confidence), already floored & sorted desc
+_MODEL_DIR = Path(__file__).parent / "model"
+_MATCH_CUTOFF = 0.86
 
 
 class Classifier:
-    def __init__(self, permitted_list: list[str]) -> None:
-        import onnxruntime as ort
-
-        from .onnx_classifier import REPO, OnnxClassifier, cached_model_dir
-
+    def __init__(self, directory: Path = _MODEL_DIR) -> None:
         options = ort.SessionOptions()
-        options.log_severity_level = 3  # the export triggers many constant_folding warnings
-        self._model = OnnxClassifier(cached_model_dir(), options)
-        self._permitted = list(permitted_list)
-        log.info("[classifier] loaded %s (%d permitted names)", REPO, len(self._permitted))
+        options.log_severity_level = 3
+        self._session = ort.InferenceSession(str(directory / "model_int8.onnx"), options,
+                                             providers=["CPUExecutionProvider"])
+        self._tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
+        self._tokenizer.no_padding()
+        self._tokenizer.enable_truncation(128)
+        head = np.load(directory / "head.npz")
+        self._coef, self._intercept = head["coef"], head["intercept"]
+        self._labels = [str(x) for x in head["labels"]]
 
-    def classify(self, transcript: str) -> Classification:
-        tasks = {INTENT: {"labels": _INTENT_LABELS}}
-        if self._permitted:  # an empty label list has nothing to score
-            tasks[TARGET] = {"labels": self._permitted, "multi_label": True,
-                             "cls_threshold": _TARGET_FLOOR, "top_k": _TARGET_TOP_K}
-        result = self._model.classify(transcript, tasks)
+    def classify(self, text: str) -> tuple[str, float]:
+        encoded = self._tokenizer.encode(text)
+        feed = {"input_ids": np.array([encoded.ids], np.int64),
+                "attention_mask": np.array([encoded.attention_mask], np.int64),
+                "token_type_ids": np.array([encoded.type_ids], np.int64)}
+        embedding = self._session.run(None, feed)[0][0]
+        logits = self._coef @ embedding + self._intercept
+        p = np.exp(logits - logits.max())
+        p /= p.sum()
+        best = int(p.argmax())
+        return self._labels[best], float(p[best])
 
-        intent, _ = result[INTENT]
-        # the model falls back to its single best label when none clears the floor
-        targets = [t for t in result.get(TARGET, []) if t[1] >= _TARGET_FLOOR]
-        targets.sort(key=lambda t: t[1], reverse=True)
-        return Classification(intent, targets)
+
+def split_words(text: str) -> list[str]:
+    return re.findall(r"[\w+']+", text.lower())
+
+
+def match_names(words: list[str], names) -> dict[str, tuple[int, int]]:
+    """Names fuzzy-matched against runs of 1-3 words, as name -> (start, end).
+    A name found only inside a longer match ("news" in "google news") is dropped."""
+    runs = [("".join(words[i:i + n]), i, i + n)
+            for n in (1, 2, 3) for i in range(len(words) - n + 1)]
+    found = {}
+    for name in names:
+        key = name.lower().replace(" ", "")
+        scored = [(difflib.SequenceMatcher(None, run, key).ratio(), start - end, start, end)
+                  for run, start, end in runs]
+        best = max(scored, default=None)
+        if best and best[0] >= _MATCH_CUTOFF:
+            found[name] = (best[2], best[3])
+    return {name: (s, e) for name, (s, e) in found.items()
+            if not any(a <= s and e <= b and b - a > e - s for a, b in found.values())}

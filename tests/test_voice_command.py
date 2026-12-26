@@ -1,8 +1,8 @@
-"""Standalone tests for dictation/command/ (no pytest, no model, no network).
+"""Standalone tests for dictation/command/ (no pytest, no network, no Ollama).
 
-Covers the pure logic: resolver lookups, the pipeline decision rules (against a
-fake classifier), the query regex pre-filter, and actuator dispatch (mocked).
-GLiNER and Granite are not exercised here — those are integration-tested live.
+Covers resolver lookups, name matching, the pipeline rules (against a fake
+classifier), actuator dispatch (mocked), the agent prompt handoff, and phrase
+cases against the bundled model. Granite is stubbed.
 
 Run: .venv\\Scripts\\python.exe -m tests.test_voice_command
 """
@@ -10,165 +10,204 @@ import json
 import tempfile
 from pathlib import Path
 
-from dictation.command.resolver import Allowlist, load_allowlist
+from fastapi import FastAPI
+from starlette.testclient import TestClient
+
+import settings_api
+import voice_prompt
+from dictation.command import actuators, pipeline, query, windows
+from dictation.command.classifier import Classifier, match_names, split_words
 from dictation.command.pipeline import Pipeline
-from dictation.command.classifier import Classification
-from dictation.command.types import OpenApp, OpenSite, WebSearch
-from dictation.command import query, actuators
+from dictation.command.resolver import Allowlist, load_allowlist
+from dictation.command.types import MediaKey, OpenApp, OpenSite, WebSearch
+
+_CODE = r"C:\x\Code.lnk"
 
 
 def _allowlist() -> Allowlist:
     return Allowlist(
-        apps={"discord": r"C:\x\Discord.lnk", "code": r"C:\x\Code.lnk"},
-        sites={"youtube": "https://youtube.com", "twitch": "https://twitch.tv"},
+        apps={"discord": r"C:\x\Discord.lnk", "code": _CODE, "vsc": _CODE, "vscode": _CODE},
+        sites={"youtube": "https://youtube.com", "github": "https://github.com",
+               "news": "https://news.google.com", "google news": "https://news.google.com",
+               "canvas": "https://canvas.example"},
     )
 
 
 class _FakeClassifier:
-    """Returns a scripted Classification, bypassing GLiNER."""
-    def __init__(self, intent, targets):
-        self._c = Classification(intent, targets)
+    def __init__(self, label, prob=0.9):
+        self._result = (label, prob)
 
-    def classify(self, transcript):
-        return self._c
+    def classify(self, text):
+        return self._result
 
 
-def _pipeline(intent, targets):
-    # ollama url unused: the regex pre-filter keeps clean text off the model,
-    # and web-search tests use text with no command prefix / disfluency.
-    return Pipeline(_FakeClassifier(intent, targets), _allowlist(), "http://unused")
+def _parse(label, text, *, prob=0.9, granite="", allowlist=None):
+    orig = pipeline.site_query, pipeline.clean_query
+    pipeline.site_query = lambda t, url: granite
+    pipeline.clean_query = lambda t, url: t
+    try:
+        return Pipeline(_FakeClassifier(label, prob), allowlist or _allowlist(),
+                        "http://unused").parse(text)
+    finally:
+        pipeline.site_query, pipeline.clean_query = orig
+
+
+# --- name matching ---
+
+def test_match_names():
+    words = split_words("Open Google News.")
+    assert list(match_names(words, ["news", "google news"])) == ["google news"]
+    assert list(match_names(split_words("open the news"), ["news", "google news"])) == ["news"]
+    assert list(match_names(split_words("open you tube"), ["youtube"])) == ["youtube"]
+    assert match_names(split_words("open the weather"), ["youtube", "code"]) == {}
+    assert match_names([], ["code"]) == {}
 
 
 # --- resolver ---
 
-def test_resolver_permitted_list_is_flat():
-    al = _allowlist()
-    assert al.permitted_list == ["discord", "code", "youtube", "twitch"]
-    print("ok test_resolver_permitted_list_is_flat")
-
-
-def test_resolver_is_site_case_insensitive():
-    al = _allowlist()
-    assert al.is_site("YouTube") and al.is_site("youtube")
-    assert not al.is_site("discord")
-    print("ok test_resolver_is_site_case_insensitive")
-
-
-def test_resolver_resolve():
+def test_resolver():
     al = _allowlist()
     assert al.resolve("YouTube") == ("site", "https://youtube.com")
     assert al.resolve("discord") == ("app", r"C:\x\Discord.lnk")
     assert al.resolve("nope") is None
-    print("ok test_resolver_resolve")
+    # no "search" section in the user's file: the defaults apply
+    assert al.search_url("amazon") == "https://www.amazon.com/s?k={}"
+    assert al.home_url("amazon") == "https://www.amazon.com"
 
 
-def test_resolver_loads_real_allowlist():
-    al = load_allowlist()
-    assert "youtube" in al.permitted_list
-    assert al.is_site("youtube")
-    print("ok test_resolver_loads_real_allowlist")
+def test_load_allowlist_search_section():
+    path = Path(tempfile.mkdtemp()) / "list.json"
+    path.write_text(json.dumps({"search": {"wiki": "https://w.example/?q={}"}}), encoding="utf-8")
+    al = load_allowlist(path)
+    assert al.search_url("wiki") and al.search_url("youtube") is None
 
 
-# --- pipeline decision rules ---
+# --- pipeline ---
 
-def test_pipeline_open_app():
-    out = _pipeline("open-app", [("discord", 0.99)]).parse("open discord")
-    assert out == [OpenApp("discord", r"C:\x\Discord.lnk")], out
-    print("ok test_pipeline_open_app")
-
-
-def test_pipeline_site_policy_overrides_intent_head():
-    # Intent head says open-app, but the matched name is a site → OpenSite.
-    out = _pipeline("open-app", [("youtube", 0.99)]).parse("open youtube")
-    assert out == [OpenSite("youtube", "https://youtube.com")], out
-    print("ok test_pipeline_site_policy_overrides_intent_head")
+def test_media_keys():
+    assert _parse("playpause", "pause") == [MediaKey("playpause", 0xB3, 1)]
+    assert _parse("volup", "louder") == [MediaKey("volup", 0xAF, 5)]
+    assert _parse("mute", "mute") == [MediaKey("mute", 0xAD, 1)]
 
 
-def test_pipeline_web_search_intent():
-    # Clean text (no command prefix) stays off Granite via the regex pre-filter,
-    # so this asserts routing only — query cleaning is integration-tested live.
-    out = _pipeline("web-search", [("youtube", 0.99)]).parse("tallest mountain in japan")
-    assert out == [WebSearch("tallest mountain in japan")], out
-    print("ok test_pipeline_web_search_intent")
+def test_low_probability_is_search():
+    assert _parse("mute", "something odd", prob=0.19) == [WebSearch("something odd")]
 
 
-def test_pipeline_fallback_when_no_target_clears_floor():
-    # open-* intent but the target head picked nothing → web-search fallback.
-    out = _pipeline("open-site", []).parse("open the weather forecast")
-    assert out == [WebSearch("open the weather forecast")], out
-    print("ok test_pipeline_fallback_when_no_target_clears_floor")
+def test_open():
+    assert _parse("open", "open discord and youtube") == [
+        OpenApp("discord", r"C:\x\Discord.lnk"), OpenSite("youtube", "https://youtube.com")]
+    assert _parse("open", "open vsc code vscode") == [OpenApp("vsc", _CODE)]
+    assert _parse("open", "open google news") == [OpenSite("google news", "https://news.google.com")]
+    assert _parse("open", "open the weather") == [WebSearch("open the weather")]
+    assert _parse("open", "open steam", allowlist=Allowlist({}, {})) == []
 
 
-def test_pipeline_fallback_when_target_unresolvable():
-    out = _pipeline("open-app", [("ghost", 0.99)]).parse("open ghost")
-    assert out == [WebSearch("open ghost")], out
-    print("ok test_pipeline_fallback_when_target_unresolvable")
+def test_site_search():
+    assert _parse("site", "search youtube for lo fi", granite="lo fi") == [
+        OpenSite("youtube", "https://www.youtube.com/results?search_query=lo+fi")]
+    assert _parse("site", "github tutorials on youtube", granite="github tutorials")[0].name == "youtube"
+    # Granite unavailable: the words around the site name are searched
+    assert _parse("site", "youtube pasta")[0].url.endswith("search_query=pasta")
 
 
-def test_pipeline_compound_executes_all_resolved():
-    out = _pipeline("open-app", [("discord", 0.99), ("youtube", 0.97)]).parse("open discord and youtube")
-    assert out == [OpenApp("discord", r"C:\x\Discord.lnk"),
-                   OpenSite("youtube", "https://youtube.com")], out
-    print("ok test_pipeline_compound_executes_all_resolved")
+def test_site_with_nothing_to_search_opens_it():
+    for text in ("Go to GitHub.", "um can you pull up github please", "take me to github"):
+        assert _parse("site", text) == [OpenSite("github", "https://github.com")], text
 
 
-def test_pipeline_empty_transcript():
-    assert _pipeline("web-search", []).parse("   ") == []
-    print("ok test_pipeline_empty_transcript")
+def test_site_without_name_or_search_url_is_web_search():
+    assert _parse("site", "search wikipedia for cats") == [WebSearch("search wikipedia for cats")]
+    assert _parse("site", "canvas homework") == [WebSearch("canvas homework")]
+
+
+def test_empty_transcript():
+    assert _parse("search", "   ") == []
 
 
 # --- query regex pre-filter ---
 
-def test_query_regex_clean_vs_dirty():
+def test_query_regex():
     assert query._regex_is_clean("who won the 1998 world cup")
     assert not query._regex_is_clean("search cheapest 3d printer")
     assert not query._regex_is_clean("um google italian restaurants")
-    assert not query._regex_is_clean("look up flights to lisbon")
-    print("ok test_query_regex_clean_vs_dirty")
+    assert query.clean_query("who won the 1998 world cup", "http://unused") == "who won the 1998 world cup"
 
 
-def test_query_skips_model_on_clean_text():
-    # skip_clean=True and clean text → returned verbatim, no network call.
-    out = query.clean_query("who won the 1998 world cup", "http://unused")
-    assert out == "who won the 1998 world cup", out
-    print("ok test_query_skips_model_on_clean_text")
-
-
-# --- actuators (mocked side effects) ---
+# --- actuators and focus ---
 
 def test_actuators_dispatch():
     calls = []
-    orig_start, orig_open = actuators.os.startfile, actuators.webbrowser.open
+    orig = (actuators.os.startfile, actuators.webbrowser.open,
+            windows.focus_app, windows.press_key)
     actuators.os.startfile = lambda p: calls.append(("startfile", p))
     actuators.webbrowser.open = lambda u, new=0: calls.append(("open", u, new))
+    windows.focus_app = lambda p: p.endswith("Running.lnk")
+    windows.press_key = lambda vk, times=1: calls.append(("key", vk, times))
     try:
-        actuators.execute(OpenApp("discord", r"C:\x\Discord.lnk"))
-        actuators.execute(OpenSite("youtube", "https://youtube.com"))
-        actuators.execute(WebSearch("causes of vertigo"))
+        for cmd in (OpenApp("discord", r"C:\x\Discord.lnk"), OpenApp("r", r"C:\x\Running.lnk"),
+                    OpenSite("youtube", "https://youtube.com"), WebSearch("causes of vertigo"),
+                    MediaKey("volup", 0xAF, 5)):
+            actuators.execute(cmd)
     finally:
-        actuators.os.startfile, actuators.webbrowser.open = orig_start, orig_open
-    assert calls[0] == ("startfile", r"C:\x\Discord.lnk"), calls
-    assert calls[1] == ("open", "https://youtube.com", 0), calls
-    assert calls[2][0] == "open" and calls[2][2] == 0
-    assert "causes+of+vertigo" in calls[2][1], calls[2]
-    print("ok test_actuators_dispatch")
+        (actuators.os.startfile, actuators.webbrowser.open,
+         windows.focus_app, windows.press_key) = orig
+    assert calls == [
+        ("startfile", r"C:\x\Discord.lnk"),
+        ("open", "https://youtube.com", 0),
+        ("open", "https://www.google.com/search?q=causes+of+vertigo", 0),
+        ("key", 0xAF, 5),
+    ], calls
+
+
+def test_window_belongs_to_shortcut():
+    assert windows.belongs_to(r"C:\a\Kiro\Kiro.exe", r"C:\a\kiro\kiro.exe")
+    assert windows.belongs_to(r"C:\a\Discord\app-1\Discord.exe", r"C:\a\Discord\Discord.exe")
+    assert windows.belongs_to(r"C:\a\Steam\bin\cef\steamwebhelper.exe", r"C:\a\Steam\steam.exe")
+    assert not windows.belongs_to(r"C:\b\Code.exe", r"C:\a\Code.exe")
+    assert not windows.belongs_to(r"C:\a\helper.exe", r"C:\a\Code.exe")
+
+
+# --- agent prompt handoff ---
+
+def test_voice_prompt_is_claimed_once():
+    app = FastAPI()
+    app.include_router(voice_prompt.router)
+    client = TestClient(app)
+    orig = settings_api._LOOPBACK
+    settings_api._LOOPBACK = {"testclient"}
+    try:
+        client.post("/api/voice-prompt", json={"text": "tidy my notes"})
+        assert client.post("/api/voice-prompt/claim").json() == {"text": "tidy my notes"}
+        assert client.post("/api/voice-prompt/claim").json() == {"text": ""}
+        settings_api._LOOPBACK = set()
+        assert client.post("/api/voice-prompt", json={"text": "x"}).status_code == 403
+    finally:
+        settings_api._LOOPBACK = orig
+
+
+# --- bundled model ---
+
+_PHRASES = [
+    ("pause", "playpause"), ("Pause.", "playpause"), ("next song", "next"),
+    ("previous song", "prev"), ("crank it up", "volup"), ("Volume up.", "volup"),
+    ("turn it down", "voldown"), ("mute", "mute"), ("open kiro", "open"),
+    ("Open Discord.", "open"), ("search youtube for lofi", "site"),
+    ("what's the weather tomorrow", "search"),
+]
+
+
+def test_model_phrases():
+    model = Classifier()
+    got = [(text, model.classify(text)[0]) for text, _ in _PHRASES]
+    assert got == _PHRASES, [g for g, w in zip(got, _PHRASES) if g != w]
 
 
 def main():
-    test_resolver_permitted_list_is_flat()
-    test_resolver_is_site_case_insensitive()
-    test_resolver_resolve()
-    test_resolver_loads_real_allowlist()
-    test_pipeline_open_app()
-    test_pipeline_site_policy_overrides_intent_head()
-    test_pipeline_web_search_intent()
-    test_pipeline_fallback_when_no_target_clears_floor()
-    test_pipeline_fallback_when_target_unresolvable()
-    test_pipeline_compound_executes_all_resolved()
-    test_pipeline_empty_transcript()
-    test_query_regex_clean_vs_dirty()
-    test_query_skips_model_on_clean_text()
-    test_actuators_dispatch()
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
     print("\nALL PASS")
 
 
