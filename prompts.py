@@ -176,3 +176,16 @@ OCR_PROMPT = (
     "Output plain text only. "
     "Do not add commentary."
 )
+
+CODING_NUDGE = (
+    "You wrote text but did not call a tool, so the turn is still open. Decide now:\n"
+    "- If your text above described an action you were about to take (a rationale/plan), "
+    "DO IT NOW: make that tool call this turn. Don't just describe it again.\n"
+    "- If the task is done, OR there is no concrete next action, OR the request was just a "
+    "question you have already answered above — call attempt_completion with a brief "
+    "summary. This is the default when nothing clearly remains to do.\n"
+    "- Only call ask_followup if you are genuinely blocked and need a specific decision "
+    "from the user to proceed.\n"
+    "Do NOT keep re-explaining or invent extra work to stay busy. When nothing concrete "
+    "remains, call attempt_completion."
+)

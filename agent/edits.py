@@ -15,6 +15,11 @@ re-exported here for the agent package's own use.
 
 from config import REQUIRES_CONFIRMATION
 
+import prompts
+
+from .parsing import parse_args
+
+
 # Emitted when more than one confirm-required edit is proposed in a single tool
 # batch — only one edit can be pending at a time, so extras are auto-rejected.
 AUTO_REJECT_EXTRA_EDIT = (
@@ -82,6 +87,7 @@ __all__ = [
     "_read_only_edit_result",
     "_reject_result",
     "_resolve_preview",
+    "build_edit_inputs",
 ]
 
 
@@ -122,3 +128,33 @@ def _resolve_preview(edit_inputs: dict, root=None) -> dict:
         "new_content": resolved["new_content"],
         "target_path": resolved["target_path"],
     }
+
+
+def build_edit_inputs(args: dict, history: list[dict]) -> dict:
+    """The propose_edit args as every gate, preview and apply path reads them."""
+    from tools.edit import strip_invalid_json_escapes
+    args = strip_invalid_json_escapes(args)
+    return {
+        # Derived from history because stored args keep the omitted path.
+        "path": args.get("path") or _last_read_path(history),
+        "action": args.get("action", "replace"),
+        "anchor": args.get("anchor", ""),
+        "content": args.get("content", ""),
+        "replace_all": bool(args.get("replace_all", False)),
+        "summary": args.get("summary", ""),
+    }
+
+
+def _last_read_path(history: list[dict]) -> str:
+    """Path of the latest read_file since the user's last message."""
+    for msg in reversed(history):
+        # Nudges are never persisted, so skip them to match a DB rebuild.
+        if msg.get("role") == "user" and msg.get("content") != prompts.CODING_NUDGE:
+            break
+        for tc in reversed(msg.get("tool_calls") or []):
+            func = tc.get("function") or {}
+            if func.get("name") == "read_file":
+                path = parse_args(func.get("arguments")).get("path")
+                if path:
+                    return path
+    return ""

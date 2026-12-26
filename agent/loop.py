@@ -13,15 +13,10 @@ from . import subagents
 
 from .sse import _sse
 from .prompt import build_system_prompt
-from .parsing import _extract_tool_call_from_text
+from .parsing import parse_args
+from .steps import run_model_turn, format_tool_calls, gate_edit, GateState
 from .history import _prune_history, _maybe_summarize_history, _summarize_tool_result
-from .edits import (
-    _resolve_preview,
-    _invalid_edit_result,
-    _read_only_edit_result,
-    REQUIRES_CONFIRMATION,
-    AUTO_REJECT_EXTRA_EDIT,
-)
+from .edits import REQUIRES_CONFIRMATION, AUTO_REJECT_EXTRA_EDIT
 
 log = logging.getLogger(__name__)
 
@@ -59,17 +54,7 @@ async def _run_tool_loop(
     email_count = 0
     memory_count = 0
     tool_count = 0
-    # PER-EDIT retry budget for edits whose anchor didn't resolve at the gate.
-    # Each failing edit is auto-rejected server-side with the specific error (so
-    # the model can re-propose) WITHOUT bothering the UI. The counter tracks
-    # retries for the CURRENT edit target and resets whenever the model moves on
-    # to a different edit (different path+anchor), so a long run of successful
-    # edits is never starved just because earlier edits each needed a retry.
-    # The cap only stops a model stuck re-proposing the SAME unresolvable anchor.
-    invalid_edit_retries = 0
-    last_failed_edit_key: tuple[str, str] | None = None
-    MAX_INVALID_EDIT_RETRIES = 3
-    last_read_path = ""
+    gate = GateState()
     max_searches = CONFIG["max_searches"]
     max_emails = CONFIG["max_emails"]
     max_tools = CONFIG["max_tools"]
@@ -160,100 +145,19 @@ async def _run_tool_loop(
                 log.info("agent_loop: calling LLM provider=%s with %d tools", resolved_provider, len(request_kwargs.get("tools", [])))
 
                 if not use_remote_provider:
-                    # ── Ollama streaming path ──────────────────────────────────────
-                    assembled = None
-                    verbose_stats = None
                     content_started = False
-                    thinking_started = False
-                    token_count = 0
-                    thinking_count = 0
-                    async for stream_chunk in llm_provider._ollama_stream_chat_completion(request_kwargs, CONFIG):
-                        choice = stream_chunk.choices[0]
-                        delta = choice.delta
-
-                        if delta.thinking:
-                            yield _sse("thinking_token", delta.thinking)
-                            thinking_count += len(delta.thinking)
-                            thinking_started = True
-
-                        if delta.content:
-                            yield _sse("token", delta.content)
+                    async for kind, value in run_model_turn(request_kwargs, ollama_tools):
+                        if kind == "thinking":
+                            yield _sse("thinking_token", value)
+                        elif kind == "token":
+                            yield _sse("token", value)
                             content_started = True
-                            token_count += len(delta.content)
-
-                        if choice.finish_reason is not None:
-                            assembled = stream_chunk.assembled
-                            verbose_stats = assembled.verbose_stats if assembled else None
-                            log.info(
-                                "ollama stream done | finish_reason=%s | content_chars=%d | thinking_chars=%d | tool_calls_raw=%s",
-                                choice.finish_reason,
-                                token_count,
-                                thinking_count,
-                                assembled.tool_calls_raw if assembled else [],
-                            )
-                            break
-
-                    if assembled is None:
-                        log.warning("ollama stream ended with no done chunk — treating as empty response")
-                        assembled_content = ""
-                        assembled_thinking = None
-                        assembled_tool_calls = []
-                    else:
-                        assembled_content = assembled.content
-                        assembled_thinking = assembled.thinking
-                        assembled_tool_calls = llm_provider._parse_ollama_tool_calls_raw(
-                            assembled.tool_calls_raw
-                        )
-                        log.debug(
-                            "ollama assembled | content=%r | tool_calls=%s",
-                            (assembled_content or "")[:120],
-                            [tc.function.name for tc in assembled_tool_calls],
-                        )
-
-                    # Fallback: if the stream yielded nothing useful, retry
-                    if not assembled_tool_calls and not assembled_content:
-                        log.warning(
-                            "ollama stream returned no content/tools — "
-                            "falling back to non-streaming call to recover"
-                        )
-                        # Content was already streamed as empty so nothing to clear,
-                        # but reset content_started so we don't skip the token emit below.
+                        else:
+                            msg = value
+                    verbose_stats = msg.stats
+                    if msg.recovered and content_started:
+                        yield _sse("clear_tokens", "")
                         content_started = False
-                        fallback_resp = await llm_provider._ollama_chat_completion(request_kwargs, CONFIG)
-                        fallback_msg = fallback_resp.choices[0].message
-                        verbose_stats = getattr(fallback_resp, "verbose_stats", verbose_stats)
-                        assembled_content = fallback_msg.content or ""
-                        assembled_thinking = fallback_msg.thinking
-                        assembled_tool_calls = list(fallback_msg.tool_calls or [])
-                        log.debug(
-                            "ollama fallback result | content=%r | tool_calls=%s",
-                            (assembled_content or "")[:120],
-                            [tc.function.name for tc in assembled_tool_calls],
-                        )
-
-                    # Fallback: some models (especially gemma4) emit tool calls
-                    # as plain text content instead of structured tool_calls.
-                    # Detect patterns like: tool_name{...json...} or tool_name({...})
-                    # and convert them into real tool calls.
-                    if not assembled_tool_calls and assembled_content:
-                        extracted = _extract_tool_call_from_text(assembled_content, ollama_tools)
-                        if extracted:
-                            log.warning(
-                                "ollama emitted tool call as text — extracting: %s",
-                                extracted.function.name,
-                            )
-                            assembled_tool_calls = [extracted]
-                            assembled_content = None
-                            # Tell the UI to discard the text tokens already streamed
-                            if content_started:
-                                yield _sse("clear_tokens", "")
-                                content_started = False
-
-                    msg = SimpleNamespace(
-                        content=assembled_content,
-                        tool_calls=assembled_tool_calls,
-                        thinking=assembled_thinking,
-                    )
 
                 else:
                     # ── Remote provider (groq / openrouter) — non-streaming ────────
@@ -334,32 +238,7 @@ async def _run_tool_loop(
                 }))
                 return
 
-            # Make tool_call ids unique within the conversation (the sidecar is
-            # keyed on them). Ollama omits ids, so llm_provider mints a fallback
-            # of exactly `call_<name>` — two same-name calls in one batch collide.
-            # Re-mint only those fallback-shaped (or missing) ids; real
-            # Groq/OpenAI ids are already unique and left untouched. Mutating
-            # tc.id in place keeps one source of truth for every downstream reader.
-            # (Ollama never receives the id — stripped in _normalize_messages_for_ollama
-            # — so this has zero KV impact.)
-            _seq = len(conversation_history)
-            for _batch_idx, tc in enumerate(tool_calls):
-                _name = getattr(tc.function, "name", "tool") or "tool"
-                _is_ollama_fallback = (not tc.id) or (tc.id == f"call_{_name}")
-                if _is_ollama_fallback:
-                    tc.id = f"call_{_name}_{_seq}_{_batch_idx}"
-
-            tool_calls_for_history = [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments if tc.function.arguments and tc.function.arguments != "null" else "{}"
-                    }
-                }
-                for tc in tool_calls
-            ]
+            tool_calls_for_history = format_tool_calls(tool_calls, conversation_history)
 
             # Persist the reasoning emitted alongside this tool-call turn so it
             # survives a reload. The thinking tokens were already streamed live
@@ -398,11 +277,7 @@ async def _run_tool_loop(
 
             for tc in tool_calls:
                 name = tc.function.name
-                raw_args = tc.function.arguments
-                if isinstance(raw_args, str):
-                    args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
-                else:
-                    args = raw_args or {}
+                args = parse_args(tc.function.arguments)
                 # Remove stray backslashes from invalid JSON escapes (e.g. \` or
                 # \$ emitted by small local models) before any tool sees the
                 # args. Provider-agnostic: this runs after provider parsing, so
@@ -410,9 +285,8 @@ async def _run_tool_loop(
                 args = strip_invalid_json_escapes(args)
 
                 # Confirm-required calls are NOT executed here — the gate is
-                # handled after this loop (so non-confirm tools, including
-                # read_file which sets last_read_path, run first), and extras
-                # were already auto-rejected above.
+                # handled after this loop (so non-confirm tools run first), and
+                # extras were already auto-rejected above.
                 if name in REQUIRES_CONFIRMATION:
                     continue
 
@@ -559,12 +433,6 @@ async def _run_tool_loop(
                     else:
                         result = f"Unknown plan action: {action}"
                 else:
-                    # Track last read_file path for the propose_edit path-fill
-                    # fallback (applied at the confirm gate, since propose_edit
-                    # itself is gated and never executed here).
-                    if name == "read_file" and args.get("path"):
-                        last_read_path = args["path"]
-
                     _t0 = time.perf_counter()
                     try:
                         result = await mcp.call_tool(name, args)
@@ -661,124 +529,11 @@ async def _run_tool_loop(
             # the DB (no placeholder, no tool result). /respond resolves + resumes
             # from DB truth.
             if gate_tc is not None:
-                raw_args = gate_tc.function.arguments
-                if isinstance(raw_args, str):
-                    gate_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
-                else:
-                    gate_args = raw_args or {}
-                # Strip invalid JSON escapes (e.g. \` or \$) so both 'content'
-                # (written to disk) and 'anchor' (matched against the file) are
-                # byte-correct before preview/resolve. Done before the path-fill
-                # and edit_inputs construction. Deterministic clean of incoming
-                # args only — no mutation of prior history (KV-cache safe).
-                gate_args = strip_invalid_json_escapes(gate_args)
-
-                # Auto-fill missing 'path' from the last read_file, matching the
-                # propose_edit tool's own fallback.
-                if last_read_path and not gate_args.get("path"):
-                    gate_args["path"] = last_read_path
-
-                edit_inputs = {
-                    "path": gate_args.get("path", ""),
-                    "action": gate_args.get("action", "replace"),
-                    "anchor": gate_args.get("anchor", ""),
-                    "content": gate_args.get("content", ""),
-                    "replace_all": bool(gate_args.get("replace_all", False)),
-                    "summary": gate_args.get("summary", ""),
-                }
-
-                # Surface the edit proposal in the chat transcript as an
-                # expandable pill showing the full args it tried (action, path,
-                # anchor, content). Confirm-required tools skip the normal
-                # tool_requested emit in the batch loop above, so without this
-                # the edit never shows in the UI chat flow (only the modal).
-                yield _sse("edit_proposed", json.dumps({
-                    "tool": gate_tc.function.name,
-                    "path": edit_inputs["path"],
-                    "action": edit_inputs["action"],
-                    "anchor": edit_inputs["anchor"],
-                    "content": edit_inputs["content"],
-                    "replace_all": edit_inputs["replace_all"],
-                    "summary": edit_inputs["summary"],
-                }))
-
-                preview = _resolve_preview(edit_inputs)
-
-                # ── Read-only path (policy denial) — terminal, never retried ──
-                # A notesAppText/ (or other read-only) target can never be made
-                # writable by fixing the anchor/content, so don't count it as an
-                # anchor retry or show a broken approval card. Answer the tool
-                # call with the specific reason and continue.
-                if not preview.get("ok") and preview.get("read_only"):
-                    err = preview.get("error", "this path is read-only.")
-                    result_content = _read_only_edit_result(err)
-                    conversation_history.append({
-                        "role": "tool",
-                        "tool_call_id": gate_tc.id,
-                        "content": result_content,
-                    })
-                    db.add_message(conversation_id, "tool", result_content, tool_call_id=gate_tc.id)
-                    yield _sse("edit_rejected", json.dumps({
-                        "path": edit_inputs["path"],
-                        "action": edit_inputs["action"],
-                        "error": err,
-                        "read_only": True,
-                    }))
-                    continue
-
-                # ── Auto-reject invalid edits before the UI sees them ─────────
-                # If the edit can't be resolved against the file as-it-is-now
-                # (anchor not found / not unique / file missing), don't bother
-                # the user with a broken approval card. Instead answer the gate
-                # tool call with the SPECIFIC error so the model can re-propose,
-                # and continue the loop. The retry budget is PER EDIT: a new
-                # target (different path+anchor) resets the counter, so only a
-                # model stuck re-proposing the SAME unresolvable anchor is capped
-                # — past the cap we surface the failed preview to the UI.
-                if not preview.get("ok"):
-                    edit_key = (edit_inputs["path"], edit_inputs["anchor"])
-                    if edit_key != last_failed_edit_key:
-                        # Model moved on to a different edit — fresh budget.
-                        invalid_edit_retries = 0
-                        last_failed_edit_key = edit_key
-
-                if not preview.get("ok") and invalid_edit_retries < MAX_INVALID_EDIT_RETRIES:
-                    invalid_edit_retries += 1
-                    err = preview.get("error", "unknown error")
-                    result_content = _invalid_edit_result(err, invalid_edit_retries, MAX_INVALID_EDIT_RETRIES)
-                    conversation_history.append({
-                        "role": "tool",
-                        "tool_call_id": gate_tc.id,
-                        "content": result_content,
-                    })
-                    db.add_message(conversation_id, "tool", result_content, tool_call_id=gate_tc.id)
-                    # Distinct, visible pill so the user sees the edit is being
-                    # auto-rejected and WHY (specific anchor error), and that the
-                    # model is being asked to retry.
-                    yield _sse("edit_rejected", json.dumps({
-                        "path": edit_inputs["path"],
-                        "action": edit_inputs["action"],
-                        "error": err,
-                        "attempt": invalid_edit_retries,
-                        "max_attempts": MAX_INVALID_EDIT_RETRIES,
-                    }))
-                    continue
-
-                confirm_payload = {
-                    "toolCallId": gate_tc.id,
-                    "conversation_id": conversation_id,
-                    "tool": gate_tc.function.name,
-                    "edit": {
-                        "path": edit_inputs["path"],
-                        "action": edit_inputs["action"],
-                        "anchor": edit_inputs["anchor"],
-                        "replace_all": edit_inputs["replace_all"],
-                        "summary": edit_inputs["summary"],
-                    },
-                    "preview": preview,
-                }
-                yield _sse("confirm_required", json.dumps(confirm_payload))
-                return
+                async for ev in gate_edit(gate_tc, parse_args(gate_tc.function.arguments),
+                                          conversation_id, conversation_history, gate):
+                    yield ev
+                if gate.pending:
+                    return
         except Exception as e:
             if resolved_provider == "groq" and hasattr(e, 'response'):
                 log.error("Groq 400 body: %s", e.response.text)

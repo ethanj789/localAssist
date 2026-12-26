@@ -9,8 +9,8 @@ import json
 import logging
 from types import SimpleNamespace
 
-import llm_provider
-from config import CONFIG
+from ..parsing import parse_args
+from ..steps import run_model_turn
 
 log = logging.getLogger(__name__)
 
@@ -43,53 +43,13 @@ async def _call_worker(
         "num_ctx": WORKER_NUM_CTX,
     }
 
-    assembled = None
-    async for chunk in llm_provider._ollama_stream_chat_completion(request_kwargs, CONFIG):
-        choice = chunk.choices[0]
-        delta = choice.delta
-        if delta.content:
-            await emit("subagent_token", {"agent": agent_name, "token": delta.content})
-        if choice.finish_reason is not None:
-            assembled = chunk.assembled
-            break
-
-    if assembled is None:
-        # Stream ended with no done chunk (rare): recover with a blocking call so
-        # a round is never silently lost.
-        log.warning("subagent %s | stream ended with no done chunk — falling back", agent_name)
-        resp = await llm_provider._ollama_chat_completion(request_kwargs, CONFIG)
-        return resp.choices[0].message
-
-    content = assembled.content or ""
-    thinking = assembled.thinking
-    tool_calls = llm_provider._parse_ollama_tool_calls_raw(assembled.tool_calls_raw)
-
-    if not tool_calls and not content:
-        log.warning(
-            "subagent %s | stream yielded no content/tool_calls — "
-            "falling back to non-streaming call to recover",
-            agent_name,
-        )
-        resp = await llm_provider._ollama_chat_completion(request_kwargs, CONFIG)
-        return resp.choices[0].message
-
-    return SimpleNamespace(
-        content=content,
-        tool_calls=tool_calls,
-        thinking=thinking,
-    )
-
-
-def _parse_args(raw) -> dict:
-    if isinstance(raw, dict):
-        return raw
-    if not raw or raw == "null":
-        return {}
-    try:
-        parsed = json.loads(raw)
-        return parsed if isinstance(parsed, dict) else {}
-    except (json.JSONDecodeError, TypeError):
-        return {}
+    msg = None
+    async for kind, value in run_model_turn(request_kwargs, tools):
+        if kind == "token":
+            await emit("subagent_token", {"agent": agent_name, "token": value})
+        elif kind == "done":
+            msg = value
+    return msg
 
 
 def _tool_names(msg) -> list[str]:
@@ -181,7 +141,7 @@ async def run_subagent_loop(
 
             for tc in tool_calls:
                 name = getattr(tc.function, "name", "") or ""
-                args = _parse_args(tc.function.arguments)
+                args = parse_args(tc.function.arguments)
 
                 if tool_calls_made >= max_tool_calls:
                     result = (

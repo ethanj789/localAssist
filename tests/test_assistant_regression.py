@@ -24,7 +24,7 @@ def test_assistant_prompt_unchanged():
 def test_coding_prompt_is_distinct():
     cp = build_coding_system_prompt()
     assert not cp.startswith(prompts.SYSTEM_PROMPT), "coding prompt must not reuse assistant prompt"
-    assert "attempt_completion" in cp and "repository" in cp.lower()
+    assert "attempt_completion" in cp and "project folder" in cp.lower()
     # The {root} placeholder must be interpolated to the real path, not leaked.
     from config import ROOT_DIR
     assert "{root}" not in cp, "root placeholder leaked into prompt"

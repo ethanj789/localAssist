@@ -41,6 +41,8 @@ from mcp_infra import MCPClient, MCPAggregator
 from mcp_infra import config as mcp_config
 import agent
 from agent import agent_loop
+from agent.edits import build_edit_inputs
+from agent.parsing import parse_args
 from tools.index import BUSY_LOCK_FILE, build_index
 from skills import list_skills, get_skill_by_command, run_skill
 import db
@@ -525,15 +527,7 @@ def _pending_edit_payload(conversation_id: str) -> dict | None:
     if not pending:
         return None
 
-    raw_args = pending.get("arguments") or "{}"
-    if isinstance(raw_args, str):
-        try:
-            pending_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
-        except json.JSONDecodeError:
-            pending_args = {}
-    else:
-        pending_args = raw_args or {}
-
+    pending_args = parse_args(pending.get("arguments"))
     # A pending run_command (coding mode) reloads into the COMMAND modal, not the
     # edit modal. The frontend keys off `kind`: commandPanel renders kind=="command",
     # editPanel renders everything else. So this must carry kind for both shapes.
@@ -543,19 +537,7 @@ def _pending_edit_payload(conversation_id: str) -> dict | None:
         cwd = pending_args.get("cwd") or ""
         return build_command_preview(pending["tool_call_id"], conversation_id, command, cwd)
 
-    # Sanitize invalid JSON escapes so the preview rendered on chat open/reload
-    # matches the byte-correct content that will be written on approve.
-    from tools.edit import strip_invalid_json_escapes
-    edit_args = strip_invalid_json_escapes(pending_args)
-
-    edit_inputs = {
-        "path": edit_args.get("path", ""),
-        "action": edit_args.get("action", "replace"),
-        "anchor": edit_args.get("anchor", ""),
-        "content": edit_args.get("content", ""),
-        "replace_all": bool(edit_args.get("replace_all", False)),
-        "summary": edit_args.get("summary", ""),
-    }
+    edit_inputs = build_edit_inputs(pending_args, db.get_messages(conversation_id))
     # Jail the preview to the conversation's mode-coupled root (coding edits are
     # rooted at its stored coding_root, assistant edits at aiWorkspace) so the
     # reload preview matches what resume_after_confirmation will write.

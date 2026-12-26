@@ -287,7 +287,7 @@ async def list_tools() -> list[types.Tool]:
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Path to the file, relative to the aiWorkspace folder."
+                        "description": "Path to the file, relative to the workspace root."
                     },
                     "action": {
                         "type": "string",

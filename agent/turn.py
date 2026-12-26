@@ -11,7 +11,8 @@ from .sse import _sse
 from .prompt import build_ollama_tools
 from .attachments import _apply_file_context, _rehydrate_history_files
 from .models import generate_and_save_title, _resolve_turn_models
-from .edits import _resolve_preview, _applied_result, _stale_result, _reject_result
+from .edits import _resolve_preview, _applied_result, _stale_result, _reject_result, build_edit_inputs
+from .parsing import parse_args
 from .loop import _run_tool_loop
 
 log = logging.getLogger(__name__)
@@ -134,58 +135,11 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
             if new_title:
                 yield _sse("title", json.dumps({"conversation_id": conversation_id, "title": new_title}))
 
-        resolved_provider = db.resolve_conversation_provider(
-            conversation_id,
-            llm_provider.get_effective_provider(CONFIG)
-        )
-        use_remote_provider = resolved_provider in {"groq", "openrouter"}
-
-        tool_model, answer_model = _resolve_turn_models(
-            resolved_provider, use_remote_provider, model_override, user_message
-        )
-        if use_remote_provider and answer_model != tool_model:
-            yield _sse("model_upgrade", answer_model)
-
-        log.info("agent_loop: starting")
-        log.info("agent_loop: provider=%s | ollama_thinking=%s | model_override=%s", resolved_provider, ollama_thinking, model_override)
-        mcp_tools = await mcp.list_tools()
-        log.info("agent_loop: mcp_tools fetched")
-        yield _sse("status", f"got {len(mcp_tools)} tools")
-
-        lean_prompt, lean_tools = get_lean_flags()
-        ollama_tools = build_ollama_tools(mcp_tools, lean_tools)
-        log.info("agent_loop: tools mapped | mode=%s | lean_prompt=%s lean_tools=%s", mode, lean_prompt, lean_tools)
-        yield _sse("status", f"calling {resolved_provider}")
-
-        if mode == "coding":
-            from .coding.loop import coding_tool_loop
-            async for chunk in coding_tool_loop(
-                conversation_history,
-                conversation_id,
-                mcp,
-                ollama_tools,
-                model_override,
-                ollama_thinking,
-                root=Path(coding_root) if coding_root else ROOT_DIR,
-                lean_prompt=lean_prompt,
-            ):
-                yield chunk
-        else:
-            async for chunk in _run_tool_loop(
-                conversation_history,
-                conversation_id,
-                mcp,
-                resolved_provider,
-                use_remote_provider,
-                ollama_tools,
-                answer_model,
-                tool_model,
-                model_override,
-                ollama_thinking,
-                lean_prompt=lean_prompt,
-            ):
-                yield chunk
-
+        async for chunk in _dispatch_loop(
+            conversation_history, conversation_id, mcp, user_message, model_override,
+            ollama_thinking, mode, Path(coding_root) if coding_root else ROOT_DIR,
+        ):
+            yield chunk
 
     except Exception as e:
         # Log one clear line naming the actual cause, then keep the full
@@ -212,6 +166,46 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
         yield _sse("done", "{}")
 
 
+async def _dispatch_loop(conversation_history, conversation_id, mcp, user_message, model_override,
+                         ollama_thinking, mode, coding_root):
+    """Resolve provider, models and tools, then run the loop for this mode."""
+    import db
+    resolved_provider = db.resolve_conversation_provider(
+        conversation_id,
+        llm_provider.get_effective_provider(CONFIG)
+    )
+    use_remote_provider = resolved_provider in {"groq", "openrouter"}
+    tool_model, answer_model = _resolve_turn_models(
+        resolved_provider, use_remote_provider, model_override, user_message
+    )
+    if use_remote_provider and answer_model != tool_model:
+        yield _sse("model_upgrade", answer_model)
+
+    log.info("agent_loop: provider=%s | ollama_thinking=%s | model_override=%s", resolved_provider, ollama_thinking, model_override)
+    mcp_tools = await mcp.list_tools()
+    yield _sse("status", f"got {len(mcp_tools)} tools")
+
+    lean_prompt, lean_tools = get_lean_flags()
+    ollama_tools = build_ollama_tools(mcp_tools, lean_tools)
+    log.info("agent_loop: tools mapped | mode=%s | lean_prompt=%s lean_tools=%s", mode, lean_prompt, lean_tools)
+    yield _sse("status", f"calling {resolved_provider}")
+
+    if mode == "coding":
+        from .coding.loop import coding_tool_loop
+        loop = coding_tool_loop(
+            conversation_history, conversation_id, mcp, ollama_tools, model_override,
+            ollama_thinking, root=coding_root, lean_prompt=lean_prompt,
+        )
+    else:
+        loop = _run_tool_loop(
+            conversation_history, conversation_id, mcp, resolved_provider, use_remote_provider,
+            ollama_tools, answer_model, tool_model, model_override, ollama_thinking,
+            lean_prompt=lean_prompt,
+        )
+    async for chunk in loop:
+        yield chunk
+
+
 # ─── Break-and-resume: approve/reject a pending edit, then resume the turn ───
 
 async def resume_after_confirmation(conversation_id: str, toolCallId: str, decision: str, mcp, reason: str | None = None) -> AsyncGenerator[str, None]:
@@ -221,12 +215,9 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
     decision against the file AS IT IS NOW (recompute, never snapshot), appends
     the REAL tool result to the DB exactly once (answering the dangling call),
     then rebuilds history + system prompt + tools from DB truth and hands off to
-    the shared `_run_tool_loop`. Because history is rebuilt deterministically and
+    `_dispatch_loop`. Because history is rebuilt deterministically and
     only one new tool message is appended, Ollama reuses its KV cache for the
     unchanged prefix.
-
-    Mirrors `agent_loop`'s provider/model/tool setup so the resumed turn is
-    indistinguishable from a normal turn to `_run_tool_loop`.
     """
     import db
     try:
@@ -242,14 +233,7 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
             return
 
         pending_name = pending.get("name")
-        raw_args = pending.get("arguments") or "{}"
-        if isinstance(raw_args, str):
-            try:
-                pending_args = json.loads(raw_args) if raw_args and raw_args != "null" else {}
-            except json.JSONDecodeError:
-                pending_args = {}
-        else:
-            pending_args = raw_args or {}
+        pending_args = parse_args(pending.get("arguments"))
 
         # The conversation's pinned mode decides which loop we resume into and,
         # for edits, which root the edit is jailed to. In coding mode the root is
@@ -273,20 +257,7 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
             yield _sse("command_result", json.dumps({"command": command, "result": result_content}))
         else:
             # ── Edit confirm (propose_edit) ──────────────────────────────────
-            # Sanitize invalid JSON escapes here too: this is the path that
-            # actually WRITES the file on approve (args are read fresh from the
-            # DB, which may hold the raw, pre-sanitize stored arguments), so both
-            # the preview and the on-disk result stay byte-correct.
-            from tools.edit import strip_invalid_json_escapes
-            edit_args = strip_invalid_json_escapes(pending_args)
-
-            edit_inputs = {
-                "path": edit_args.get("path", ""),
-                "action": edit_args.get("action", "replace"),
-                "anchor": edit_args.get("anchor", ""),
-                "content": edit_args.get("content", ""),
-                "summary": edit_args.get("summary", ""),
-            }
+            edit_inputs = build_edit_inputs(pending_args, db.get_messages(conversation_id))
             # Coding edits are jailed to the conversation's coding root; assistant edits to aiWorkspace.
             edit_root = coding_root if conv_mode == "coding" else None
 
@@ -317,56 +288,17 @@ async def resume_after_confirmation(conversation_id: str, toolCallId: str, decis
         _rehydrate_history_files(conversation_id, conversation_history)
         yield _sse("status", "history rebuilt")
 
-        # Provider / model / tool setup — mirror agent_loop.
-        resolved_provider = db.resolve_conversation_provider(
-            conversation_id,
-            llm_provider.get_effective_provider(CONFIG)
-        )
-        use_remote_provider = resolved_provider in {"groq", "openrouter"}
-        # No user_message to re-route on at resume time; model selection for the
-        # remote path keyword-routes on the last user turn's text if available.
         last_user_text = ""
         for m in reversed(conversation_history):
             if m.get("role") == "user" and m.get("content"):
                 last_user_text = m["content"]
                 break
-        tool_model, answer_model = _resolve_turn_models(
-            resolved_provider, use_remote_provider, "default", last_user_text
-        )
 
-        mcp_tools = await mcp.list_tools()
-        lean_prompt, lean_tools = get_lean_flags()
-        ollama_tools = build_ollama_tools(mcp_tools, lean_tools)
-        yield _sse("status", f"calling {resolved_provider}")
-
-        if conv_mode == "coding":
-            from .coding.loop import coding_tool_loop
-            async for chunk in coding_tool_loop(
-                conversation_history,
-                conversation_id,
-                mcp,
-                ollama_tools,
-                "default",
-                False,
-                root=coding_root,
-                lean_prompt=lean_prompt,
-            ):
-                yield chunk
-        else:
-            async for chunk in _run_tool_loop(
-                conversation_history,
-                conversation_id,
-                mcp,
-                resolved_provider,
-                use_remote_provider,
-                ollama_tools,
-                answer_model,
-                tool_model,
-                "default",
-                False,
-                lean_prompt=lean_prompt,
-            ):
-                yield chunk
+        async for chunk in _dispatch_loop(
+            conversation_history, conversation_id, mcp, last_user_text, "default",
+            False, conv_mode, coding_root,
+        ):
+            yield chunk
 
     except Exception as e:
         resp = getattr(e, "response", None)

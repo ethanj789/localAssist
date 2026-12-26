@@ -112,3 +112,15 @@ def _extract_tool_call_from_text(content: str, available_tools: list[dict]) -> S
                 )
 
     return None
+
+
+def parse_args(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    if not raw or raw == "null":
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
