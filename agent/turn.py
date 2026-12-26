@@ -18,7 +18,7 @@ from .loop import _run_tool_loop
 log = logging.getLogger(__name__)
 
 
-async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None, mode: str = "assistant", coding_root: str | None = None) -> AsyncGenerator[str, None]:
+async def agent_loop(user_message: str, mcp, model_override: str = "default", conversation_id: str = None, ollama_thinking: bool = False, attachments: list = None, mode: str = "assistant", coding_root: str | None = None, skill: tuple[dict, str] | None = None) -> AsyncGenerator[str, None]:
     # `attachments` is the whole attachment bucket from the request. Each item
     # is a `data:<mime>;base64,...` URL (or a {name, dataUrl} object) — images,
     # PDFs, and future doc types all flow here.
@@ -71,8 +71,17 @@ async def agent_loop(user_message: str, mcp, model_override: str = "default", co
             if pf:
                 prepared.append(pf)
 
-        # Persisted `files` list = real file objects + quote objects, in order.
-        file_objs = [pf.db_object for pf in prepared] + quote_objs
+        skill_objs = []
+        if skill:
+            from skills.executor import run_skill_steps
+            async for item in run_skill_steps(*skill, mcp):
+                if isinstance(item, dict):
+                    skill_objs.append(item)
+                else:
+                    yield item
+
+        # Persisted `files` list = real file objects, quotes, then skill results.
+        file_objs = [pf.db_object for pf in prepared] + quote_objs + skill_objs
 
         # Tell the UI about the freshly-persisted files so it can upgrade the
         # optimistic chips (shown at send time with no link) into real links to

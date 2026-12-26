@@ -25,6 +25,5 @@
             "args": {"action": "search", "target": "{topic} explained in depth"}
         }
     ],
-    "result_prompt": "I ran a deep research skill on '{topic}'. Here are the aggregated search results. Synthesize them into a clear, well-organized summary with key facts, recent developments, and sources.",
-    "think_between_steps": false
+    "result_prompt": "Synthesize the search results below on '{topic}' into a clear, well-organized summary with key facts, recent developments, and sources."
 }

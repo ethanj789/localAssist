@@ -656,8 +656,6 @@ export function handleStreamEvent(event, data, state) {
                 if (label) {
                     if (info.status === 'running') {
                         label.textContent = `${info.step_id} — running...`;
-                    } else if (info.status === 'thinking') {
-                        label.textContent = `${info.step_id} — thinking...`;
                     } else if (info.status === 'done') {
                         label.textContent = `${info.step_id} — done`;
                     }

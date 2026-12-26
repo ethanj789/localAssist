@@ -1,4 +1,4 @@
-"""Assistant loop approval/retry paths and resume edit args.
+"""Assistant loop approval/retry paths, resume edit args, and skill turns.
 
 Run: .venv\\Scripts\\python.exe -m tests.test_assistant_loop
 """
@@ -12,6 +12,7 @@ import db
 import llm_provider
 import tools.files
 from agent import turn
+from agent.attachments import _rehydrate_history_files
 from agent.loop import _run_tool_loop
 from tests.test_coding_loop import ScriptedModel, _chunk, _tc, _collect, _fresh_db
 
@@ -115,6 +116,33 @@ def test_omitted_path_survives_resume():
     assert _data(events, "confirm_required")[0]["edit"]["path"] == "a.txt"
     assert server._pending_edit_payload(cid)["preview"]["ok"]
     assert _approve(cid, root) == "bar\n"
+
+
+def test_skill_is_a_normal_turn_with_pinned_context():
+    from skills import get_skill_by_command
+
+    _fresh_db()
+    cid = db.create_conversation(provider="ollama")
+    db.update_conversation_title(cid, "t")
+    seen = []
+    scripted = ScriptedModel([_chunk(content="ok")])
+
+    def model(kwargs, config):
+        seen.append(kwargs)
+        return scripted(kwargs, config)
+
+    llm_provider._ollama_stream_chat_completion = model
+    skill = (get_skill_by_command("/notes"), "groceries")
+    events = asyncio.run(_collect(turn.agent_loop("/notes groceries", FakeMCP(), conversation_id=cid, skill=skill)))
+    assert "skill_complete" in [e["event"] for e in events]
+    stored = db.get_messages(cid)
+    assert [m["role"] for m in stored] == ["user", "assistant"]
+    assert stored[0]["content"] == "/notes groceries"
+    sent = seen[0]["messages"][-1]["content"]
+    assert sent.startswith("/notes groceries") and "file text" in sent
+    rebuilt = db.get_messages(cid)
+    _rehydrate_history_files(cid, rebuilt)
+    assert rebuilt[0]["content"] == sent
 
 
 def main():

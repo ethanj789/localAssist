@@ -617,7 +617,7 @@ function renderConversationHistory(messages, conversationId) {
                 // (pdf/image → thumbnails/chips) and `type:"quote"` entries
                 // (highlighted page text → a quote card). Split and render each.
                 const quotes = msg.files.filter(f => f && f.type === 'quote');
-                const realFiles = msg.files.filter(f => !f || f.type !== 'quote');
+                const realFiles = msg.files.filter(f => !f || (f.type !== 'quote' && f.type !== 'skill'));
                 if (quotes.length) appendMsgQuotes(userDiv, quotes);
                 if (realFiles.length) {
                     const items = realFiles.map(f => fileObjectToAttachment(f, conversationId));

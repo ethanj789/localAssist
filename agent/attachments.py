@@ -99,6 +99,7 @@ def _apply_file_context(conversation_id: str, msg: dict) -> None:
     quote_block = _quote_text_block(file_objs)
     if quote_block:
         parts.append(quote_block)
+    parts += [o["text"] for o in file_objs if isinstance(o, dict) and o.get("type") == "skill"]
     text_block = "\n\n".join(parts)
 
     if text_block:

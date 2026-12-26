@@ -100,9 +100,6 @@
     color: var(--ok);
 }
 
-.skill-progress-step.thinking {
-    color: var(--warn);
-}
 
 .skill-progress-step .step-icon {
     width: 14px;
@@ -118,9 +115,6 @@
     content: '✓';
 }
 
-.skill-progress-step.thinking .step-icon::after {
-    content: '💭';
-}
 
 .skill-progress-step.pending .step-icon::after {
     content: '·';

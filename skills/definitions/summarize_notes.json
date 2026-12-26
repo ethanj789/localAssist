@@ -13,6 +13,5 @@
             "args": {"query": "{topic}"}
         }
     ],
-    "result_prompt": "I searched your workspace notes for '{topic}'. Here's what I found. Summarize the relevant information clearly.",
-    "think_between_steps": false
+    "result_prompt": "The search below only lists matching files and line numbers. Read the most relevant ones with read_file, then summarize what my notes say about '{topic}'."
 }

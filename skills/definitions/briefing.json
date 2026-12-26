@@ -19,6 +19,5 @@
             "args": {"infoType": "news", "details": "general"}
         }
     ],
-    "result_prompt": "I gathered today's weather for {location} and top news. Write a concise morning briefing — weather first, then 3-5 key headlines with one-sentence summaries each.",
-    "think_between_steps": false
+    "result_prompt": "Using today's weather for {location} and the top news below, write a concise morning briefing — weather first, then 3-5 key headlines with one-sentence summaries each."
 }

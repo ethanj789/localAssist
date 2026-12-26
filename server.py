@@ -44,7 +44,7 @@ from agent import agent_loop
 from agent.edits import build_edit_inputs
 from agent.parsing import parse_args
 from tools.index import BUSY_LOCK_FILE, build_index
-from skills import list_skills, get_skill_by_command, run_skill
+from skills import list_skills, get_skill_by_command
 import db
 
 # Voice transcription
@@ -646,26 +646,13 @@ async def chat(req: ChatRequest):
         if db.get_pending_tool_call(conv_id):
             raise HTTPException(status_code=409, detail="Resolve the pending edit before sending a new message.")
 
-    # Detect slash commands → route to skill executor
-    message = req.message.strip()
-    if message.startswith("/"):
-        parts = message.split(None, 1)
-        command = parts[0].lower()
-        raw_args = parts[1] if len(parts) > 1 else ""
-
-        skill = get_skill_by_command(command)
-        if skill:
-            async def skill_stream():
-                # Emit conversation_id first so frontend can track it
-                yield f"data: {json.dumps({'event': 'conversation_id', 'data': conv_id})}\n\n"
-                async for chunk in run_skill(skill, raw_args, mcp, conv_id):
-                    yield chunk
-
-            return StreamingResponse(
-                skill_stream(),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-            )
+    # A /command runs its skill's tools first, then takes the normal turn.
+    skill = None
+    parts = req.message.strip().split(None, 1)
+    if parts and parts[0].startswith("/"):
+        found = get_skill_by_command(parts[0].lower())
+        if found:
+            skill = (found, parts[1] if len(parts) > 1 else "")
 
     # Mode is pinned per conversation (like provider): an existing conversation
     # keeps the mode it was created with, regardless of what the request sends.
@@ -682,7 +669,7 @@ async def chat(req: ChatRequest):
 
     # Normal chat flow
     return StreamingResponse(
-        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments, mode=effective_mode, coding_root=coding_root),
+        agent_loop(req.message, mcp, model_override=req.model, conversation_id=conv_id, ollama_thinking=req.ollama_thinking, attachments=req.attachments, mode=effective_mode, coding_root=coding_root, skill=skill),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
