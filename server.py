@@ -32,13 +32,13 @@ from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from config import CONFIG, ROOT_DIR, DATA_DIR, get_raw_memory, save_memory, resolve_coding_root, list_coding_dirs, get_user_settings, ensure_data_files
+from config import CONFIG, ROOT_DIR, DATA_DIR, resolve_coding_root, list_coding_dirs, get_user_settings, ensure_data_files
 from local_guard import LocalGuard
 import settings_api
+from routes import conversations, mcp as mcp_routes, memory, reindex
 import voice_prompt
 import llm_provider
 from mcp_infra import MCPClient, MCPAggregator
-from mcp_infra import config as mcp_config
 import agent
 from agent import agent_loop
 from agent.edits import build_edit_inputs
@@ -201,6 +201,9 @@ app = FastAPI(title="Local MCP Search Agent", lifespan=lifespan)
 app.add_middleware(LocalGuard)
 app.include_router(settings_api.router)
 app.include_router(voice_prompt.router)
+for module in (reindex, mcp_routes, memory, conversations):
+    app.include_router(module.router)
+app.state.mcp = mcp
 
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static"), html=True), name="static")
 
@@ -250,46 +253,6 @@ async def stt_stream(ws: WebSocket):
     from stt.transport import handle_stt_socket
     await handle_stt_socket(ws, CONFIG)
 
-
-# ============ REINDEX ENDPOINTS ============
-
-@app.post("/reindex/files")
-async def reindex_files():
-    """Force a full workspace file index rebuild in the background."""
-    import shutil
-    async def _run():
-        try:
-            await asyncio.get_running_loop().run_in_executor(None, lambda: build_index(force=True))
-            logging.info("[reindex] File index rebuild complete.")
-        except Exception as exc:
-            logging.error(f"[reindex] File index rebuild failed: {exc}")
-    asyncio.get_event_loop().create_task(_run())
-    return {"status": "ok", "message": "File re-index started in background."}
-
-
-@app.post("/reindex/ocr")
-async def reindex_ocr():
-    """Wipe existing recognized-text output and re-run Ink recognition for all pages."""
-    import shutil
-    from tool_apps.notes.api import backfill_ocr_for_existing_pages, OUTPUT_DIR
-    # Clear existing output so backfill processes everything fresh
-    if OUTPUT_DIR.exists():
-        shutil.rmtree(OUTPUT_DIR)
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    async def _run():
-        try:
-            await asyncio.get_running_loop().run_in_executor(None, backfill_ocr_for_existing_pages)
-            logging.info("[reindex] Ink recognition backfill complete.")
-            # Recognized note text is indexed as ordinary files now — a normal
-            # build_index picks up the regenerated 0.txt files (and runs the
-            # notes-layout migration/cleanup) in one pass.
-            from tools.index import build_index
-            await asyncio.get_running_loop().run_in_executor(None, build_index)
-            logging.info("[reindex] Workspace reindex complete.")
-        except Exception as exc:
-            logging.error(f"[reindex] Ink re-index failed: {exc}")
-    asyncio.get_event_loop().create_task(_run())
-    return {"status": "ok", "message": "Ink recognition re-index started in background."}
 
 class ChatRequest(BaseModel):
     message: str
@@ -342,171 +305,6 @@ async def update_config(updates: dict):
             CONFIG[k] = v
     return {"status": "ok", "config": {k: CONFIG[k] for k in ("model", "max_searches", "max_tokens", "temperature", "use_provider", "use_external_provider") if k in CONFIG}}
 
-
-@app.get("/mcp/servers")
-async def get_mcp_servers():
-    """Sanitized external MCP server list for the UI (no secret headers/env).
-    Reflects the current config + sidecar, so disabled/failed servers appear
-    too. The in-memory tool list is authoritative; this is config/status view."""
-    return {"servers": mcp.external_status()}
-
-
-@app.post("/mcp/reload")
-async def reload_mcp_servers():
-    """Re-read mcp_servers.json / mcp_meta.json and rebuild external servers
-    (same refresh path used at startup). New/removed tools take effect on the
-    NEXT turn for all conversations (KV-cache reset accepted). Local tools are
-    unaffected."""
-    await mcp.refresh()
-    return {"status": "ok", "servers": mcp.external_status()}
-
-
-# ── MCP config writes (add / delete / enable-disable), each auto-reloads ──────
-#
-# These mutate mcp_servers.json / mcp_meta.json then rebuild external servers so
-# the change is live without a restart. Secrets (env/headers) are accepted on
-# add but never echoed back — the response is the same sanitized list the read
-# endpoint returns. Add/delete edit the standard config; toggle only flips the
-# sidecar's `enabled`.
-
-class McpServerIn(BaseModel):
-    name: str
-    # A standard mcpServers block: stdio (command/args/env) or remote (url/
-    # headers, optional type:"sse"). Validated + canonicalized server-side.
-    command: str | None = None
-    args: list[str] = []
-    env: dict[str, str] = {}
-    url: str | None = None
-    headers: dict[str, str] = {}
-    transport: str | None = None  # only "sse" is meaningful (http is default)
-    overwrite: bool = False
-
-
-class McpToggleIn(BaseModel):
-    name: str
-    enabled: bool
-
-
-@app.post("/mcp/servers")
-async def add_mcp_server(server: McpServerIn):
-    """Add a server to mcp_servers.json, then reload. Returns the fresh
-    sanitized list so the UI re-renders in one round-trip."""
-    block: dict = {}
-    if server.command:
-        block["command"] = server.command
-        if server.args:
-            block["args"] = server.args
-        if server.env:
-            block["env"] = server.env
-    elif server.url:
-        block["url"] = server.url
-        if (server.transport or "").strip().lower() == "sse":
-            block["type"] = "sse"
-        if server.headers:
-            block["headers"] = server.headers
-    try:
-        mcp_config.add_server(server.name, block, overwrite=server.overwrite)
-    except mcp_config.ConfigWriteError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    await mcp.sync()
-    return {"status": "ok", "servers": mcp.external_status()}
-
-
-@app.delete("/mcp/servers/{name}")
-async def delete_mcp_server(name: str):
-    """Remove a server from mcp_servers.json (and prune its sidecar), then
-    reload."""
-    try:
-        mcp_config.remove_server(name)
-    except mcp_config.ConfigWriteError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    await mcp.sync()
-    return {"status": "ok", "servers": mcp.external_status()}
-
-
-@app.post("/mcp/servers/toggle")
-async def toggle_mcp_server(body: McpToggleIn):
-    """Enable/disable a server (sidecar only — config untouched), then sync so
-    only that server connects or disconnects."""
-    try:
-        mcp_config.set_enabled(body.name, body.enabled)
-    except mcp_config.ConfigWriteError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    await mcp.sync()
-    return {"status": "ok", "servers": mcp.external_status()}
-
-
-@app.get("/memory")
-async def get_memory():
-    return get_raw_memory()
-
-
-class MemorySlotIn(BaseModel):
-    key: str
-    value: str
-    bucket: str = "agent_managed"  # "manual" | "agent_managed" (UI always sends explicit)
-
-
-def _normalize_mem_key(key: str) -> str:
-    # Mirror tools.memory._normalize_key so UI-written keys collapse the same way
-    # (case/spacing) as agent-written ones.
-    return "_".join(key.strip().lower().split())
-
-
-@app.put("/memory")
-async def upsert_memory_slot(slot: MemorySlotIn):
-    bucket = slot.bucket
-    if bucket not in ("manual", "agent_managed"):
-        raise HTTPException(status_code=400, detail=f"Invalid bucket '{bucket}'.")
-
-    k = _normalize_mem_key(slot.key)
-    value = (slot.value or "").strip()
-    if not k:
-        raise HTTPException(status_code=400, detail="Key is empty after normalization.")
-    if not value:
-        raise HTTPException(status_code=400, detail="Value is required.")
-
-    data = get_raw_memory()
-    manual = data.get("manual") if isinstance(data.get("manual"), dict) else {}
-    agent_managed = data.get("agent_managed") if isinstance(data.get("agent_managed"), dict) else {}
-
-    if bucket == "manual":
-        # A key lives in exactly one bucket: promoting to manual drops any
-        # agent-managed entry with the same key.
-        agent_managed.pop(k, None)
-        manual[k] = value  # manual entries are plain key -> value strings
-    else:
-        manual.pop(k, None)
-        existed = k in agent_managed
-        created = agent_managed.get(k, {}).get("created") if existed else None
-        now = datetime.datetime.now().isoformat()
-        agent_managed[k] = {
-            "value": value,
-            "created": created or now,
-            "updated": now,
-        }
-
-    data["manual"] = manual
-    data["agent_managed"] = agent_managed
-    save_memory(data)
-    return {"status": "ok", "bucket": bucket, "key": k}
-
-
-@app.delete("/memory/{bucket}/{key}")
-async def delete_memory_slot(bucket: str, key: str):
-    if bucket not in ("manual", "agent_managed"):
-        raise HTTPException(status_code=400, detail=f"Invalid bucket '{bucket}'.")
-
-    data = get_raw_memory()
-    section = data.get(bucket)
-    if not isinstance(section, dict):
-        section = {}
-    if key not in section:
-        raise HTTPException(status_code=404, detail=f"'{key}' not found in {bucket}.")
-    del section[key]
-    data[bucket] = section
-    save_memory(data)
-    return {"status": "ok"}
 
 # ============ EDIT CONFIRMATION (break-and-resume) ============
 #
@@ -688,56 +486,10 @@ async def get_chat_file(rel_path: str):
     return Response(content=data, media_type=file_store.guess_mime(rel_path))
 
 
-class RenameConversationRequest(BaseModel):
-    title: str
-
-
 @app.get("/coding-dirs")
 async def coding_dirs(path: str | None = None):
     """List subdirectories for the coding-root folder picker (local only)."""
     return list_coding_dirs(path)
-
-
-@app.get("/conversations")
-async def get_conversations():
-    db.cleanup_old_conversations()
-    return db.get_conversations()
-
-
-@app.get("/conversations/{conversation_id}")
-async def get_conversation_details(conversation_id: str):
-    conv = db.get_conversation(conversation_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    messages = db.get_messages(conversation_id)
-    return {"conversation": conv, "messages": messages}
-
-
-@app.get("/subagent_runs/{conversation_id}")
-async def get_subagent_runs(conversation_id: str):
-    """Return all persisted subagent runs for a conversation (oldest first),
-    each with its parsed transcript, so the subagent-activity panel can restore
-    past runs on reopen. Returns an empty list when there are none."""
-    return {"runs": db.get_subagent_runs(conversation_id)}
-
-
-@app.put("/conversations/{conversation_id}")
-async def rename_conversation(conversation_id: str, req: RenameConversationRequest):
-    conv = db.get_conversation(conversation_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    db.update_conversation_title(conversation_id, req.title)
-    return {"status": "ok", "title": req.title}
-
-
-@app.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: str):
-    conv = db.get_conversation(conversation_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    db.delete_conversation(conversation_id)
-    return {"status": "ok"}
-
 
 
 @app.get("/startup-token")

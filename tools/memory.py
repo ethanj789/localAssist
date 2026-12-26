@@ -11,12 +11,21 @@ def _manual_keys(data: dict) -> set:
     return set((data.get("manual") or {}).keys())
 
 
-def _normalize_key(key: str) -> str:
+def normalize_key(key: str) -> str:
     """
     Keys are the identity of a preference. Normalize to a stable, snake_case-ish
     form so 'Temperature Unit' and 'temperature_unit' collapse to one entry.
     """
     return "_".join(key.strip().lower().split())
+
+
+def upsert_entry(agent_managed: dict, key: str, value: str) -> bool:
+    """Write an agent-managed preference. Returns True if the key existed."""
+    existed = key in agent_managed
+    created = agent_managed.get(key, {}).get("created") if existed else None
+    now = datetime.datetime.now().isoformat()
+    agent_managed[key] = {"value": value, "created": created or now, "updated": now}
+    return existed
 
 
 async def _manage_memory(action: str, key: str = None, value: str = None):
@@ -45,19 +54,13 @@ async def _manage_memory(action: str, key: str = None, value: str = None):
     if action == "write":
         if not key or not value:
             return "Error: both 'key' and 'value' are required for 'write'."
-        k = _normalize_key(key)
+        k = normalize_key(key)
         if not k:
             return "Error: 'key' is empty after normalization."
         if k in _manual_keys(data):
             return f"Error: '{k}' is user base info (manual) and cannot be changed here."
 
-        existed = k in agent_managed
-        created = agent_managed.get(k, {}).get("created") if existed else None
-        agent_managed[k] = {
-            "value": value,
-            "created": created or datetime.datetime.now().isoformat(),
-            "updated": datetime.datetime.now().isoformat(),
-        }
+        existed = upsert_entry(agent_managed, k, value)
         data["agent_managed"] = agent_managed
         save_memory(data)
         verb = "Updated" if existed else "Saved"
@@ -66,7 +69,7 @@ async def _manage_memory(action: str, key: str = None, value: str = None):
     elif action == "delete":
         if not key:
             return "Error: 'key' is required for 'delete'."
-        k = _normalize_key(key)
+        k = normalize_key(key)
         if k in _manual_keys(data):
             return f"Error: '{k}' is user base info (manual) and cannot be deleted here."
         if k not in agent_managed:
