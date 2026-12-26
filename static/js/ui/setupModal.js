@@ -11,6 +11,12 @@ const KEYS = {
   AZURE_SPEECH_REGION: 'Azure speech region',
 };
 
+const PLACEHOLDERS = {
+  'setup-apps': 'C:\\...\\App.lnk',
+  'setup-sites': 'https://...',
+  'setup-search': 'https://.../search?q={}',
+};
+
 const $ = (id) => document.getElementById(id);
 
 async function api(path, method = 'GET', body) {
@@ -66,7 +72,7 @@ function addRow(listId, name = '', value = '') {
     el('input', { className: 'mcp-input setup-name', value: name, placeholder: 'spoken name' }),
     el('input', {
       className: 'mcp-input setup-value', value,
-      placeholder: listId === 'setup-apps' ? 'C:\\...\\App.lnk' : 'https://...',
+      placeholder: PLACEHOLDERS[listId],
     }),
     button('×', () => row.remove()),
   );
@@ -116,6 +122,7 @@ async function fill() {
   const list = await api('/api/allowlist');
   renderList('setup-apps', list.apps);
   renderList('setup-sites', list.sites);
+  renderList('setup-search', list.search);
 }
 
 export function initSetupModal() {
@@ -155,12 +162,15 @@ export function initSetupModal() {
 
   $('setup-add-app').addEventListener('click', () => addRow('setup-apps'));
   $('setup-add-site').addEventListener('click', () => addRow('setup-sites'));
+  $('setup-add-search').addEventListener('click', () => addRow('setup-search'));
   $('setup-save-allowlist').addEventListener('click', () => attempt(async () => {
     const list = await api('/api/allowlist', 'PUT', {
       apps: readList('setup-apps'), sites: readList('setup-sites'),
+      search: readList('setup-search'),
     });
     renderList('setup-apps', list.apps);
     renderList('setup-sites', list.sites);
+    renderList('setup-search', list.search);
     showToast('apps and sites saved');
   }));
 }

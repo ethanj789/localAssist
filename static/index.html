@@ -158,6 +158,14 @@
               <button id="cfg-dictation-mic-icon" class="pill-switch" role="switch"
                 aria-checked="false" aria-labelledby="cfg-dictation-mic-icon-label"></button>
             </div>
+            <div class="config-row">
+              <label for="cfg-dictation-volume-steps">volume steps per command</label>
+              <input id="cfg-dictation-volume-steps" type="number" min="1" max="50" step="1" />
+            </div>
+            <div class="config-row">
+              <label for="cfg-dictation-press-delay">hold delay (ms)</label>
+              <input id="cfg-dictation-press-delay" type="number" min="0" max="5000" step="1" />
+            </div>
           </div>
         </div>
 
@@ -461,6 +469,10 @@
           <span class="mcp-field-label">sites</span>
           <div id="setup-sites" class="setup-list"></div>
           <button type="button" class="btn btn-reindex" id="setup-add-site">+ site</button>
+          <span class="mcp-field-label">site search</span>
+          <span class="mcp-field-hint">The site's search results address, with {} where the words go.</span>
+          <div id="setup-search" class="setup-list"></div>
+          <button type="button" class="btn btn-reindex" id="setup-add-search">+ search</button>
           <div class="mcp-modal-actions"><button type="button" class="btn btn-reindex" id="setup-save-allowlist">save apps and sites</button></div>
         </section>
       </div>

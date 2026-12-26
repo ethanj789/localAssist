@@ -7,6 +7,12 @@ import uvicorn
 from PySide6 import QtCore, QtGui, QtWidgets
 
 ICON_DIR = Path(__file__).parent / "static" / "icons"
+# Styling the items drops Qt's empty icon column on the left.
+MENU_STYLE = """
+QMenu { background: palette(window); border: 1px solid palette(mid); padding: 4px; }
+QMenu::item { color: palette(window-text); padding: 5px 28px 5px 12px; }
+QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+"""
 
 
 def run(app, host: str = "127.0.0.1", port: int = 8000) -> None:
@@ -28,6 +34,7 @@ def run(app, host: str = "127.0.0.1", port: int = 8000) -> None:
         webbrowser.open(f"http://{host}:{port}")
 
     menu = QtWidgets.QMenu()
+    menu.setStyleSheet(MENU_STYLE)
     menu.addAction("Open", open_app)
     menu.addAction("Quit", qt.quit)
 

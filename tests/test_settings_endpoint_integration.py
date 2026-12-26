@@ -55,9 +55,12 @@ def test_endpoint_toggle_drives_supervisor():
     r = client.post("/api/settings", json={"dictation": {"enabled": True}})
     assert r.json()["dictation"]["enabled"] is True
     assert len(spawned) == 1 and sup.is_running()
-    # Unrelated change (mic icon) -> no new spawn, daemon stays up.
+    # A daemon setting restarts it; unrelated or unchanged settings don't.
     client.post("/api/settings", json={"dictation": {"show_mic_icon": True}})
-    assert len(spawned) == 1 and sup.is_running()
+    assert len(spawned) == 2 and sup.is_running()
+    client.post("/api/settings", json={"dictation": {"show_mic_icon": True}})
+    client.post("/api/settings", json={"lean": {"prompt": True}})
+    assert len(spawned) == 2 and sup.is_running()
     # Disable -> stops.
     client.post("/api/settings", json={"dictation": {"enabled": False}})
     assert not sup.is_running()

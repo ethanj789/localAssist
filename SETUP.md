@@ -28,7 +28,8 @@ The voice command classifier ships in `dictation/command/model/`; nothing to dow
 
 Site searches use the `search` section of `app_page_allowlist.json` (site name to URL,
 with `{}` for the query). Without one, YouTube, GitHub, Twitch, Reddit and Amazon work.
-`dictation.volume_steps` in `user_settings.json` sets how far one volume command moves.
+Search addresses can also be edited in the Setup dialog. Volume steps per command and the
+hold delay are in the sidebar's Dictation settings.
 Each command transcript, its label and probability are appended to `logs/commands.jsonl`
 in the data folder, for retraining the classifier.
 

@@ -95,7 +95,11 @@ def apply(enabled: bool) -> None:
 
 def reconcile_from_settings(before: dict, after: dict) -> None:
     """Called after a settings write: if dictation.enabled changed, start/stop."""
-    was = bool((before or {}).get("dictation", {}).get("enabled", False))
-    now = bool((after or {}).get("dictation", {}).get("enabled", False))
+    old = (before or {}).get("dictation", {})
+    new = (after or {}).get("dictation", {})
+    was, now = bool(old.get("enabled", False)), bool(new.get("enabled", False))
     if was != now:
         apply(now)
+    elif now and old != new:  # the daemon reads its settings only at start
+        stop()
+        start()

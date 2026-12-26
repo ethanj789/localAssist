@@ -85,7 +85,7 @@ def test_allowlist():
     lnk.write_bytes(b"")
     r = c.put("/api/allowlist", json={"apps": {"app": f'"{lnk}"'}, "sites": {"gh": "github.com"}})
     assert r.json() == {"apps": {"app": str(lnk)}, "sites": {"gh": "https://github.com"}}, r.text
-    assert c.get("/api/allowlist").json() == r.json()
+    assert c.get("/api/allowlist").json() == {**r.json(), "search": config.ALLOWLIST_DEFAULTS["search"]}
     lnk.unlink()  # a saved entry whose shortcut vanished doesn't block saving
     assert c.put("/api/allowlist", json=r.json()).status_code == 200
 
@@ -94,6 +94,11 @@ def test_allowlist():
     config.write_json(config.ALLOWLIST_PATH, {"apps": {}, "sites": {}, "search": search})
     c.put("/api/allowlist", json={"apps": {}, "sites": {"a": "a.com"}})
     assert json.loads(config.ALLOWLIST_PATH.read_text())["search"] == search
+
+    body = {"apps": {}, "sites": {}, "search": {"w": "w.example/?q={}"}}
+    assert c.put("/api/allowlist", json=body).json()["search"] == {"w": "https://w.example/?q={}"}
+    for bad in ({"w": "https://w.example"}, {"w": "file:///{}"}, {"w": "a.com/{}", "W": "b.com/{}"}):
+        assert c.put("/api/allowlist", json={**body, "search": bad}).status_code == 400, bad
     for bad in (
         {"apps": {"x": "C:\\Windows\\System32\\cmd.exe"}, "sites": {}},
         {"apps": {}, "sites": {"x": "file:///C:/a"}},

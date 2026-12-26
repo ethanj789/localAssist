@@ -69,12 +69,12 @@ async def write_secrets(patch: dict[str, str]):
 class Allowlist(BaseModel):
     apps: dict[str, str]
     sites: dict[str, str]
+    search: dict[str, str] | None = None  # None leaves the saved section as is
 
 
 def _load_allowlist() -> dict:
     try:
         data = json.loads(config.ALLOWLIST_PATH.read_text(encoding="utf-8"))
-        # "search" has no UI; it is carried through so a save doesn't drop it.
         return {**({"search": data["search"]} if "search" in data else {}),
                 "apps": dict(data.get("apps") or {}), "sites": dict(data.get("sites") or {})}
     except FileNotFoundError:
@@ -83,9 +83,20 @@ def _load_allowlist() -> dict:
         raise HTTPException(400, "app_page_allowlist.json is not valid; fix or delete it first")
 
 
+def _web_address(name: str, raw: str) -> str:
+    url = raw.strip()
+    if "://" not in url:
+        url = f"https://{url}"
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise HTTPException(400, f"{name}: not a web address")
+    return url
+
+
 @router.get("/api/allowlist", dependencies=[Depends(require_local)])
 async def read_allowlist():
-    return _load_allowlist()
+    # Without its own "search" section the daemon uses the defaults, so show those.
+    return {"search": config.ALLOWLIST_DEFAULTS["search"], **_load_allowlist()}
 
 
 @router.put("/api/allowlist", dependencies=[Depends(require_local)])
@@ -106,17 +117,18 @@ def write_allowlist(body: Allowlist):
                 raise HTTPException(400, f"{name}: not an existing .lnk shortcut")
         apps[name.strip()] = path
 
-    sites = {}
-    for name, raw in body.sites.items():
-        url = raw.strip()
-        if "://" not in url:
-            url = f"https://{url}"
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.netloc:
-            raise HTTPException(400, f"{name}: not a web address")
-        sites[name.strip()] = url
+    sites = {name.strip(): _web_address(name, raw) for name, raw in body.sites.items()}
 
     data = {**current, "apps": apps, "sites": sites}
+    if body.search is not None:
+        keys = [n.strip().casefold() for n in body.search]
+        if not all(keys) or len(set(keys)) != len(keys):
+            raise HTTPException(400, "every site search needs its own name")
+        search = {name.strip(): _web_address(name, raw) for name, raw in body.search.items()}
+        for name, url in search.items():
+            if "{}" not in url:
+                raise HTTPException(400, f"{name}: put {{}} where the search words go")
+        data["search"] = search
     config.write_json(config.ALLOWLIST_PATH, data)
     # The daemon loads the list once, at its start.
     if supervisor.is_running():

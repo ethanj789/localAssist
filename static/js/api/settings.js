@@ -29,6 +29,10 @@ export async function initSettingsPanel() {
   const leanPrompt = document.getElementById('cfg-lean-prompt');
   const leanTools = document.getElementById('cfg-lean-tools');
   if (!enabled && !micIcon && !leanPrompt && !leanTools) return;
+  const numbers = {
+    volume_steps: document.getElementById('cfg-dictation-volume-steps'),
+    press_delay_ms: document.getElementById('cfg-dictation-press-delay'),
+  };
 
   try {
     const s = await fetchSettings();
@@ -38,6 +42,7 @@ export async function initSettingsPanel() {
     if (micIcon) setOn(micIcon, !!d.show_mic_icon);
     if (leanPrompt) setOn(leanPrompt, !!l.prompt);
     if (leanTools) setOn(leanTools, !!l.tools);
+    for (const [key, input] of Object.entries(numbers)) input.value = d[key];
   } catch {
     // Leave defaults (off) if the read fails; toggling still works.
   }
@@ -54,6 +59,20 @@ export async function initSettingsPanel() {
       showToast('could not save setting');
     }
   };
+
+  for (const [key, input] of Object.entries(numbers)) {
+    input.addEventListener('change', async () => {
+      if (input.value === '' || !input.checkValidity()) {
+        showToast(`enter a whole number from ${input.min} to ${input.max}`);
+        return;
+      }
+      try {
+        await patchSettings({ dictation: { [key]: Number(input.value) } });
+      } catch {
+        showToast('could not save setting');
+      }
+    });
+  }
 
   if (enabled) enabled.addEventListener('click', onToggle('dictation', 'enabled', enabled));
   if (micIcon) micIcon.addEventListener('click', onToggle('dictation', 'show_mic_icon', micIcon));

@@ -78,6 +78,12 @@ def test_reconcile_only_acts_on_change():
         {"dictation": {"enabled": True}}, {"dictation": {"enabled": True}}
     )
     assert len(spawns) == 1
+    # A changed setting restarts a running daemon.
+    sup.reconcile_from_settings(
+        {"dictation": {"enabled": True, "volume_steps": 5}},
+        {"dictation": {"enabled": True, "volume_steps": 8}},
+    )
+    assert len(spawns) == 2 and sup.is_running()
     # True -> False stops.
     sup.reconcile_from_settings(
         {"dictation": {"enabled": True}}, {"dictation": {"enabled": False}}
